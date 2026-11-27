@@ -1,0 +1,188 @@
+# Autoscaling the agents with KEDA (microk8s enable community; microk8s enable keda).
+#
+# The signal is the WORK for each role: jobs waiting in its queue + jobs being done right now, read
+# from the in-cluster Prometheus (the orchestrator exports both, from Redis' XINFO GROUPS).
+# threshold 1 = "one job per copy": 2 proposals waiting for the plot agent -> 2 plot agents, which
+# then write them AT THE SAME TIME on different nodes' Ollama (each agent does one job at a time).
+#
+# KEDA turns this into a HorizontalPodAutoscaler and feeds it the number. (Not KEDA's own Redis
+# scaler: it can count waiting OR in-progress jobs, not their sum, so a busy agent with one job
+# queued behind it would never get help.) max() because both orchestrators export the same gauge.
+#
+# minReplicaCount 1, not 0: the orchestrator only gives work to roles with a live heartbeat, so a
+# role scaled to zero would never get the job that should wake it up.
+# fallback: if Prometheus is down, keep a fixed count instead of guessing.
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: plot-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: plot-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 3
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:plot"}) + max(storycloud_queue_in_progress{queue="jobs:plot"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: character-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: character-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 3
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:character"}) + max(storycloud_queue_in_progress{queue="jobs:character"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: dialogue-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: dialogue-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 3
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:dialogue"}) + max(storycloud_queue_in_progress{queue="jobs:dialogue"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: critic-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: critic-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 3
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:critic"}) + max(storycloud_queue_in_progress{queue="jobs:critic"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: editor-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: editor-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 2
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:editor"}) + max(storycloud_queue_in_progress{queue="jobs:editor"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: host-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: host-agent }
+  minReplicaCount: 1
+  maxReplicaCount: 2
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 1 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:host"}) + max(storycloud_queue_in_progress{queue="jobs:host"})) or vector(0)
+        threshold: "1"
+
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: persona-agent
+  namespace: storycloud
+spec:
+  scaleTargetRef: { name: persona-agent }
+  minReplicaCount: 2
+  maxReplicaCount: 4
+  pollingInterval: 10             # ask Prometheus every 10 s
+  cooldownPeriod: 120
+  fallback: { failureThreshold: 3, replicas: 2 }
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
+        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus.storycloud.svc:9090
+        query: (max(storycloud_queue_waiting{queue="jobs:persona"}) + max(storycloud_queue_in_progress{queue="jobs:persona"})) or vector(0)
+        threshold: "1"

@@ -1,0 +1,74 @@
+# The Next.js UI: 2 copies on different nodes (it is stateless: it only renders pages).
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: storycloud
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: storycloud
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+        tier: web
+    spec:
+      topologySpreadConstraints:          # one copy per node first: a VM failure leaves the others
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: web } }
+      # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: web
+          image: storycloud-web:dev
+          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on Azure)
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }       # same race as the API: let the Ingress forget this pod first
+          env:
+            - { name: API_URL, value: "http://api:8000" }
+            - { name: PUBLIC_WS_BASE, value: "" }   # same address as the page (the Ingress)
+          ports:
+            - containerPort: 3000
+          readinessProbe:
+            httpGet: { path: /, port: 3000 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /, port: 3000 }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 384Mi }
+---
+# PodDisruptionBudget: a VOLUNTARY disruption (kubectl drain for VM maintenance, a node upgrade)
+# may never take web below 1 ready copy: the UI never goes dark during maintenance.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web
+  namespace: storycloud
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: web }

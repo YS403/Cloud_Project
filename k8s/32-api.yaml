@@ -1,0 +1,98 @@
+# The API (REST + WebSockets): stateless, 3 replicas (one per node) behind one Service.
+# The Service "api" is a stable virtual IP + DNS name; kube-proxy spreads connections over
+# the pods that are READY (the readiness probe decides).
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  namespace: storycloud
+spec:
+  selector:
+    app: api
+  ports:
+    - port: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+  namespace: storycloud
+spec:
+  replicas: 3
+  # RollingUpdate (the default): new pods start and must be READY before old ones stop,
+  # so an update causes no downtime. maxUnavailable 0 = never drop below 3 ready pods.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      app: api
+  template:
+    metadata:
+      labels:
+        app: api
+        tier: web
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics/
+    spec:
+      topologySpreadConstraints:          # one copy per node first: a VM failure leaves the others
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: api } }
+      # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      # Stopping a pod does two things AT THE SAME TIME: SIGTERM to the container, and "remove
+      # this pod" to the Service/Ingress. The removal takes a moment to reach Traefik, so without
+      # a pause the old pod stops first and Traefik still sends it requests -> 502 (seen in demo 3).
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: api
+          image: storycloud:dev
+          imagePullPolicy: Never
+          # graceful shutdown: finish open requests, but don't wait forever for WebSockets
+          # (readers' browsers reconnect by themselves to another pod)
+          command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000",
+                    "--timeout-graceful-shutdown", "10"]
+          lifecycle:
+            preStop:
+              sleep: { seconds: 5 }   # keep serving 5 s while the Ingress forgets this pod, THEN SIGTERM
+          envFrom:
+            - configMapRef: { name: storycloud-config }
+            - secretRef: { name: storycloud-secrets }
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef: { fieldPath: metadata.name }
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+          ports:
+            - containerPort: 8000
+          readinessProbe:         # checks Redis AND PostgreSQL: no traffic until both work
+            httpGet: { path: /api/health, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /api/health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+            failureThreshold: 4   # a short database blip shouldn't restart the API
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { memory: 256Mi }
+---
+# PodDisruptionBudget: a VOLUNTARY disruption (kubectl drain for VM maintenance, a node upgrade)
+# may never take api below 2 ready copies: a drain moves one copy at a time while the other two keep serving.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  namespace: storycloud
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels: { app: api }

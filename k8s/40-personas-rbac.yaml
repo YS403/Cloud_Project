@@ -1,0 +1,93 @@
+# Phase 2 personas, part 1: a separate namespace for the per-character agents, and the
+# permissions (RBAC) for the persona-controller that creates them.
+#
+# Least privilege, in four layers:
+#  1. The controller runs as its OWN identity (ServiceAccount), not the namespace's default one.
+#  2. Its Role allows only Deployments (+ reading pods for status), only in storycloud-personas.
+#     A Role can't say "only Deployments named persona-*", so the NAMESPACE is the fence: a bug in
+#     the controller can delete persona pods, never PostgreSQL, Redis or the API.
+#  3. Persona pods get NO Kubernetes API token and NO database password: they only need Redis
+#     and the model server.
+#  4. A ResourceQuota caps the namespace, so even a buggy controller can't fill the node's RAM.
+#
+# Check the permissions:  bash k8s/check-rbac.sh
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storycloud-personas
+  labels: { app.kubernetes.io/part-of: storycloud }
+---
+# Hard limits for everything in the namespace (the controller also has its own, lower cap).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: persona-limits
+  namespace: storycloud-personas
+spec:
+  hard:
+    pods: "8"                 # at most 8 character agents at once
+    requests.cpu: "1"
+    requests.memory: 1Gi
+    limits.memory: 2Gi        # every pod must declare a memory limit, or it is refused
+---
+# Persona pods talk to the services in the "storycloud" namespace by their full DNS names.
+# Only what an agent needs: no DATABASE_URL, no password.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: persona-config
+  namespace: storycloud-personas
+data:
+  AGENT_ROLE: persona
+  REDIS_URL: redis://redis.storycloud.svc.cluster.local:6379/0
+  LLM_PROVIDER: ollama
+  LLM_URL: http://ollama.storycloud.svc.cluster.local:11434
+  LLM_NUM_CTX: "2048"
+  PERSONA_MODEL: llama3.2:1b    # keep in step with 01-config.yaml
+---
+# The namespace's default identity: persona pods use it, and it gets no API token at all.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: storycloud-personas
+automountServiceAccountToken: false
+---
+# The controller's identity. It lives in "storycloud" (it reads the characters from PostgreSQL there)
+# but gets its power in "storycloud-personas" only, through the RoleBinding below.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: persona-controller
+  namespace: storycloud
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: persona-controller
+  namespace: storycloud-personas
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]          # scale to zero when a story is paused
+    verbs: ["get", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["pods"]                       # read-only: to show which pod plays which character
+    verbs: ["get", "list", "watch"]
+---
+# "The persona-controller account (from namespace storycloud) gets that Role, in storycloud-personas."
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: persona-controller
+  namespace: storycloud-personas
+subjects:
+  - kind: ServiceAccount
+    name: persona-controller
+    namespace: storycloud
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: persona-controller

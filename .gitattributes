@@ -1,0 +1,7 @@
+# Shell scripts and YAML must keep LF endings, even when cloned on Windows (CRLF breaks bash)
+* text=auto eol=lf
+*.bat text eol=crlf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

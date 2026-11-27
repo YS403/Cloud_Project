@@ -1,0 +1,85 @@
+# Ollama: the model server, its own tier. Agents reach it as http://ollama:11434 (the Service).
+#
+# A DaemonSet = ONE Ollama pod on EVERY node (3 on Azure, 1 locally). Why not a Deployment:
+#   - throughput: a model call is CPU-bound; one Ollama on one node's 2 CPUs was the bottleneck,
+#     so extra agents just queued at it. One per node = the model capacity grows with the nodes.
+#   - availability: before, the model lived on one node's disk, so losing that node froze every
+#     story. Now each node has its own copy; losing a node loses a third of the capacity, not all.
+#   - a new node joins the cluster -> Kubernetes starts an Ollama on it automatically.
+# The Service spreads calls across all READY Ollama pods (each agent call is a new connection).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: storycloud
+spec:
+  selector:
+    app: ollama
+  ports:
+    - port: 11434
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ollama
+  namespace: storycloud
+spec:
+  selector:
+    matchLabels:
+      app: ollama
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1 }   # update one node at a time; the others keep serving
+  template:
+    metadata:
+      labels:
+        app: ollama
+        tier: model
+    spec:
+      containers:
+        - name: ollama
+          image: ollama/ollama:0.40.17
+          # Start the server, then download any missing model into THIS node's copy (models
+          # already on disk are skipped in a second). If a download fails the container exits
+          # and Kubernetes retries it. (This replaces the old one-off ollama-pull Job, which
+          # could only fill one shared disk.)
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              ollama serve &
+              until ollama list >/dev/null 2>&1; do sleep 1; done
+              for m in $MODELS; do echo "pulling $m"; ollama pull "$m" || exit 1; done
+              ollama list
+              wait
+          env:
+            - name: MODELS
+              valueFrom:
+                configMapKeyRef: { name: storycloud-config, key: OLLAMA_MODELS }
+            - { name: OLLAMA_KEEP_ALIVE, value: 30m }
+            - { name: OLLAMA_NUM_PARALLEL, value: "3" }
+            - { name: OLLAMA_MAX_LOADED_MODELS, value: "1" }
+          ports:
+            - containerPort: 11434
+          # READY only when every model is on disk: until then the Service sends it no calls,
+          # so a node that is still downloading never answers "model not found".
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "for m in $MODELS; do ollama show \"$m\" >/dev/null 2>&1 || exit 1; done"]
+            periodSeconds: 10
+            timeoutSeconds: 8
+          livenessProbe:
+            httpGet: { path: /, port: 11434 }      # answers "Ollama is running"
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          resources:
+            requests: { cpu: "1", memory: 2Gi }     # a 1B model needs about 2-3 GB
+            limits: { memory: 4Gi }
+          volumeMounts:
+            - { name: models, mountPath: /root/.ollama }
+      volumes:
+        # each node's own local folder (not a PersistentVolume: a PV can only be attached to one
+        # pod at a time, and here every node needs its own copy anyway). Survives pod restarts.
+        - name: models
+          hostPath:
+            path: /var/lib/storycloud/ollama
+            type: DirectoryOrCreate

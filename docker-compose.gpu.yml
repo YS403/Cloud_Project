@@ -1,0 +1,15 @@
+# Optional GPU add-on: gives the model server an NVIDIA GPU. Used together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# run.sh adds it automatically when `nvidia-smi` works, so PCs without an NVIDIA card still run on CPU.
+# Needs: an NVIDIA driver on Windows + Docker Desktop (WSL2 backend); nothing to install in WSL.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all            # every GPU this PC has (here: one RTX 3070 Laptop, 8 GB)
+              capabilities: [gpu]
+    environment:
+      OLLAMA_NUM_PARALLEL: 4        # a GPU handles parallel requests far better than a CPU

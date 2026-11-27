@@ -1,0 +1,39 @@
+# A Job runs a pod to COMPLETION (unlike a Deployment, which keeps pods running forever).
+# This one applies db/migrations/*.sql. If PostgreSQL isn't ready yet, the pod fails and the
+# Job retries with back-off. deploy.sh deletes and re-creates it on each deploy (Jobs are
+# immutable), so new migrations get applied.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: migrate
+  namespace: storycloud
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: migrate
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: migrate
+          image: postgres:17-alpine
+          command: ["sh", "/scripts/migrate.sh"]
+          env:
+            - { name: PGHOST, value: pg-rw }      # the CloudNativePG primary
+            - { name: PGUSER, value: storycloud }
+            - { name: PGDATABASE, value: storycloud }
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: storycloud-secrets, key: POSTGRES_PASSWORD }
+          volumeMounts:
+            - { name: migrations, mountPath: /migrations, readOnly: true }
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+            - { name: init, mountPath: /init, readOnly: true }
+      volumes:
+        - name: migrations
+          configMap: { name: db-migrations }
+        - name: scripts
+          configMap: { name: db-scripts }
+        - name: init
+          configMap: { name: db-init }

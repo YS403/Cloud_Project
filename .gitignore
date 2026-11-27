@@ -1,0 +1,34 @@
+# secrets and machine-specific settings (never commit)
+.env
+*.env.local
+
+# Claude chat exports (private)
+Claude_chat.txt
+claude-chat.txt
+claude_chat*.txt
+*chat*.txt
+
+# Terraform: state holds the join token and resource ids; tfvars holds the subscription id + your IP
+infra/terraform/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+infra/terraform/tfplan
+infra/terraform/terraform.tfvars
+crash.log
+
+# build output and caches
+__pycache__/
+*.pyc
+web/node_modules/
+web/.next/
+node_modules/
+steps/.demo-story
+*.tar
+.DS_Store
+Thumbs.db
+
+# personal learning material (kept locally, not published)
+steps/
+docs/steps/05b-story-bible.md
+tools/llm_speed.py

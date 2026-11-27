@@ -1,0 +1,48 @@
+# Phase 2 personas, part 3: the persona-controller (app/persona_controller.py).
+# A reconciliation loop: one persona Deployment per character of each running story, in the
+# storycloud-personas namespace; paused stories scaled to 0, finished ones removed.
+#
+# It runs as its own ServiceAccount (k8s/40-personas-rbac.yaml), which may manage Deployments in
+# storycloud-personas and nothing else. One copy is enough: if it dies, Kubernetes restarts it and
+# the next pass catches up; the persona pods keep running meanwhile, and the orchestrator falls
+# back to the shared persona pool for any character without a live pod.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: persona-controller
+  namespace: storycloud
+spec:
+  replicas: 1
+  strategy: { type: Recreate }      # never two controllers creating the same Deployments
+  selector:
+    matchLabels:
+      app: persona-controller
+  template:
+    metadata:
+      labels:
+        app: persona-controller
+        tier: control
+    spec:
+      serviceAccountName: persona-controller   # its token is what the Role allows
+      # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: controller
+          image: storycloud:dev
+          imagePullPolicy: Never
+          command: ["python", "-m", "app.persona_controller"]
+          envFrom:
+            - configMapRef: { name: storycloud-config }
+            - secretRef: { name: storycloud-secrets }   # it reads the characters from PostgreSQL
+          env:
+            - { name: MAX_PERSONAS, value: "6" }
+          livenessProbe:          # touched after every successful pass (every 10 s)
+            exec:
+              command: ["sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/alive) )) -lt 120"]
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 20m, memory: 48Mi }
+            limits: { memory: 128Mi }

@@ -1,0 +1,31 @@
+# Non-secret settings shared by our services (the Kubernetes version of the Compose
+# "environment:" block). Pods read it with envFrom. Secrets live in a Secret instead,
+# created by deploy.sh from .env so the password never sits in a YAML file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: storycloud-config
+  namespace: storycloud
+data:
+  REDIS_URL: redis://redis:6379/0          # "redis" = the Service name below (cluster DNS)
+  LLM_PROVIDER: ollama
+  LLM_URL: http://ollama:11434
+  LLM_NUM_CTX: "2048"
+  PROPOSAL_TIMEOUT: "150"
+  VOTE_TIMEOUT: "150"
+  EDIT_TIMEOUT: "90"
+  VOTES_PER_PROPOSAL: "2"
+  CRITIC_WEIGHT: "2"
+  CAST_EVERY: "2"           # look for new characters every N passages
+  MAX_CAST: "5"             # at most N persona agents per story
+  PERSONA_VOTES: "1"        # characters judge passages about themselves
+  # models: every model to download, and which one each agent type uses.
+  # Change one: edit here, "bash k8s/deploy.sh", then "kubectl rollout restart deployment".
+  OLLAMA_MODELS: gemma3:1b
+  PLOT_MODEL: gemma3:1b
+  CHARACTER_MODEL: gemma3:1b
+  DIALOGUE_MODEL: gemma3:1b
+  EDITOR_MODEL: gemma3:1b
+  CRITIC_MODEL: gemma3:1b
+  HOST_MODEL: gemma3:1b
+  PERSONA_MODEL: gemma3:1b

@@ -1,0 +1,280 @@
+# StoryCloud - local development stack.
+#   Step 1: data layer (PostgreSQL + Redis)
+#   Step 2: orchestrator + plot and critic agents (mock LLM)
+#   Step 3a: api (FastAPI: REST + WebSockets)
+#   Step 3b: web (Next.js UI)
+#   Step 3c: gateway (nginx) - the only service with a published port
+#   Step 4: ollama (open models) + model-pull job + database migrations
+#   Step 5a: character, dialogue and editor agents; weighted multi-agent voting
+#   Step 5b: archivist agent + story bible (removed later: see docs/decisions.md)
+#   Step 5c: host agent (reader chat) + persona agents (one per character)
+#   Step 9: monitoring - Prometheus (127.0.0.1:9090), Grafana (127.0.0.1:3001)
+# Later steps add the web app and Ollama to this same file.
+
+name: storycloud
+
+# Settings shared by every service built from our own image (a YAML "anchor", reused below with <<).
+x-app: &app
+  build: .
+  image: storycloud:dev
+  environment: &env
+    REDIS_URL: redis://redis:6379/0
+    DATABASE_URL: postgresql://storycloud:${POSTGRES_PASSWORD}@postgres:5432/storycloud
+    # which model service to use; see app/llm.py and .env
+    LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+    LLM_URL: ${LLM_URL:-http://ollama:11434}
+    LLM_NUM_CTX: ${LLM_NUM_CTX:-2048}
+  depends_on: &deps
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: storycloud
+      POSTGRES_USER: storycloud
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pg-data:/var/lib/postgresql/data          # the data survives container restarts
+      - ./db/init:/docker-entrypoint-initdb.d:ro  # schema, run once on first start
+    healthcheck:
+      # -h 127.0.0.1: ask over TCP. On the FIRST start the image runs a temporary socket-only server
+      # while it creates the schema; a socket check called that "healthy" and migrate failed.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U storycloud -d storycloud"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    # appendonly: Redis also logs writes to disk, so queued agent jobs survive a restart
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # One-off job: apply database migrations, then exit. Services that use the database wait
+  # for it to finish (Kubernetes: a Job, or an init container).
+  migrate:
+    image: postgres:17-alpine
+    entrypoint: ["sh", "/migrate.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: storycloud
+      PGDATABASE: storycloud
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./db/migrations:/migrations:ro
+      - ./db/migrate.sh:/migrate.sh:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  # The model server. Agents reach it by NAME (http://ollama:11434), so it can be scaled
+  # (docker compose up --scale ollama=2): Docker's DNS hands out the copies' addresses.
+  ollama:
+    image: ollama/ollama:0.40.17
+    environment:
+      OLLAMA_KEEP_ALIVE: 30m        # keep a model in RAM 30 min after its last use
+      OLLAMA_NUM_PARALLEL: 3        # answer 3 requests at once per copy
+      OLLAMA_MAX_LOADED_MODELS: 1   # RAM is tight on this PC; raise when using 2 models
+    volumes:
+      - ollama-models:/root/.ollama   # downloaded models, shared by every copy
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # One-off job: download every model listed in OLLAMA_MODELS (already-downloaded ones are
+  # skipped quickly). Add a model = add its name to OLLAMA_MODELS in .env.
+  ollama-pull:
+    image: ollama/ollama:0.40.17
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      MODELS: ${OLLAMA_MODELS:-llama3.2:1b}
+    entrypoint: ["/bin/sh", "-c", "for m in $$MODELS; do echo \"pulling $$m\"; ollama pull $$m || exit 1; done; ollama list"]
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
+
+  orchestrator:
+    <<: *app
+    command: ["python", "-m", "app.orchestrator"]
+    environment:
+      <<: *env
+      PROPOSAL_TIMEOUT: ${PROPOSAL_TIMEOUT:-150}   # real models on CPU take a while
+      VOTE_TIMEOUT: ${VOTE_TIMEOUT:-150}
+      EDIT_TIMEOUT: ${EDIT_TIMEOUT:-90}
+      VOTES_PER_PROPOSAL: ${VOTES_PER_PROPOSAL:-2}   # critic + 1 other agent type
+      CRITIC_WEIGHT: ${CRITIC_WEIGHT:-2}
+
+  plot-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: plot
+      LLM_MODEL: ${PLOT_MODEL:-llama3.2:1b}      # each agent type can use its own model
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  critic-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: critic
+      LLM_MODEL: ${CRITIC_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  character-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: character
+      LLM_MODEL: ${CHARACTER_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  dialogue-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: dialogue
+      LLM_MODEL: ${DIALOGUE_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  # Step 5c: the HOST reads readers' chat; PERSONA workers play the characters. Any persona
+  # worker can be any character: the character sheet travels with each job (Phase 2 on
+  # Kubernetes: one Deployment per character).
+  host-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: host
+      LLM_MODEL: ${HOST_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  persona-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    deploy:
+      replicas: 2
+    environment:
+      <<: *env
+      AGENT_ROLE: persona
+      LLM_MODEL: ${PERSONA_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  editor-agent:
+    <<: *app
+    command: ["python", "-m", "app.agent"]
+    environment:
+      <<: *env
+      AGENT_ROLE: editor
+      LLM_MODEL: ${EDITOR_MODEL:-llama3.2:1b}
+    depends_on:
+      <<: *deps
+      ollama-pull: { condition: service_completed_successfully }
+
+  api:
+    <<: *app
+    command: ["uvicorn", "app.api:app", "--host", "0.0.0.0", "--port", "8000"]
+    # no "ports:" - only reachable through the gateway (and by other containers)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: ./web
+    image: storycloud-web:dev
+    environment:
+      API_URL: http://api:8000          # where /api/... requests are forwarded (by service name)
+      PUBLIC_WS_BASE: ""                # empty = "same address as the page" (the gateway)
+    # no "ports:" - only reachable through the gateway
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  gateway:
+    image: nginx:1.28-alpine
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      # 127.0.0.1 = this PC only. Use "8080:80" to let phones on your Wi-Fi in.
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/gateway/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  # ---- Step 9: monitoring. Prometheus collects numbers, Grafana draws them. Only on 127.0.0.1
+  # (this PC), like the gateway. Container CPU/memory come from the kubelet on Kubernetes; on
+  # Docker Desktop cAdvisor can't name containers (they live in containerd), so it's left out here.
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prom-data:/prometheus
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:12.0.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"        # anyone who can reach it may LOOK (read-only)
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/storycloud.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    depends_on: [prometheus]
+    restart: unless-stopped
+
+# Named volumes: storage managed by Docker that outlives any container.
+volumes:
+  pg-data:
+  redis-data:
+  ollama-models:
+  prom-data:

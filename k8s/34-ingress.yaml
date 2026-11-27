@@ -1,0 +1,31 @@
+# Ingress: the single way in from outside - the Kubernetes version of gateway/nginx.conf.
+# MicroK8s' ingress add-on runs an Ingress controller on each node (ports 80/443; in MicroK8s 1.35 it is
+# Traefik, older versions used nginx). The rules below are the standard Ingress API, so either works;
+# the nginx-specific annotations are simply ignored by Traefik, which keeps WebSockets open by default.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: storycloud
+  namespace: storycloud
+  annotations:
+    # keep idle WebSockets open (the default would cut them after 60 s)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 64k
+spec:
+  ingressClassName: public          # the class MicroK8s' controller answers to
+  rules:
+    - http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { number: 8000 } }
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service: { name: api, port: { number: 8000 } }
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: web, port: { number: 3000 } }

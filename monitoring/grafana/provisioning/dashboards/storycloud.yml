@@ -1,0 +1,9 @@
+# Load every dashboard JSON in /var/lib/grafana/dashboards (kept in git: dashboards as code).
+apiVersion: 1
+providers:
+  - name: storycloud
+    folder: StoryCloud
+    type: file
+    allowUiUpdates: true
+    options:
+      path: /var/lib/grafana/dashboards

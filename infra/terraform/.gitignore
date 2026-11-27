@@ -1,0 +1,6 @@
+# Terraform state holds the join token and every resource id: never commit or share it.
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+crash.log

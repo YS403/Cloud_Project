@@ -1,0 +1,59 @@
+# Redis: the messenger (job streams, pub/sub, leases, heartbeats) - DISPOSABLE by design.
+#
+# No disk, no persistence: a Deployment, not a StatefulSet. Everything that matters is in PostgreSQL,
+# and everything in Redis is rebuilt by itself after Redis restarts empty:
+#   heartbeats      agents re-announce every 2 s              leases     re-taken within 15 s
+#   job groups      recreated on NOGROUP                      round ids  bumped past the DB's highest
+#   lost jobs       the round times out and runs again        chat jobs  re-queued from PostgreSQL (orchestrator)
+#   version cache   rewritten at the next commit              the story log (last 50 lines): lost - cosmetic only
+# So Redis is the AP side of the system (fast, may lose recent messages) and PostgreSQL the CP side.
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: storycloud
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: storycloud
+spec:
+  replicas: 1                 # one copy: two independent Redis servers would split the queues
+  strategy: { type: Recreate }
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+        tier: data
+    spec:
+      # a dead node: start Redis elsewhere after 30 s (it has no disk to wait for, so it can move freely)
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine
+          # --save "": no snapshots, --appendonly no: no log. Memory only. maxmemory: a cap, so a flood
+          # of messages can't take the node's RAM (noeviction: refuse new writes rather than drop leases)
+          args: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "200mb", "--maxmemory-policy", "noeviction"]
+          ports:
+            - containerPort: 6379
+          readinessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: ["redis-cli", "ping"] }
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 256Mi }

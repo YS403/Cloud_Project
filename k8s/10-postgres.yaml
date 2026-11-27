@@ -1,0 +1,49 @@
+# PostgreSQL: the source of truth - now a REPLICATED cluster run by the CloudNativePG operator
+# (microk8s enable community; microk8s enable cloudnative-pg).
+#
+# 3 instances, one per node, each with its OWN disk on its own node: 1 primary (reads + writes)
+# and 2 streaming replicas. An operator is a controller that knows how to run one piece of
+# software: it creates the pods, sets up replication, and on a primary failure PROMOTES the most
+# up-to-date replica and repoints the Services - no human needed (failover in ~10-30 s).
+#
+# Services the operator creates:
+#   pg-rw  always the current primary     -> DATABASE_URL    (all writes, normal reads)
+#   pg-r   any instance, replicas included -> DATABASE_RO_URL (the API's read fallback during a failover)
+#   pg-ro  replicas only
+#
+# CAP: synchronous replication, ANY 1 of the 2 replicas. A COMMIT returns only once the primary AND
+# at least one replica have it on disk, so losing any one node loses no committed passage (C over A
+# for writes); the cost is one network round trip per commit (PACELC: latency for consistency).
+# The login secret "pg-app" (user storycloud + the password from .env) is created by deploy.sh.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg
+  namespace: storycloud
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.2
+  primaryUpdateStrategy: unsupervised   # rolling updates: replicas first, then a switchover, then the old primary
+  minSyncReplicas: 1                    # synchronous_standby_names = ANY 1 (replica-a, replica-b)
+  maxSyncReplicas: 1
+  bootstrap:
+    initdb:
+      database: storycloud
+      owner: storycloud
+      secret: { name: pg-app }          # the same password as before (from .env): DATABASE_URL only changes host
+  storage:
+    size: 2Gi                           # hostpath-storage: a disk ON the instance's node
+  affinity:
+    enablePodAntiAffinity: true         # one instance per node ...
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred      # ... preferred, so a 1-node test cluster still starts all 3
+  postgresql:
+    parameters:
+      max_connections: "100"
+      shared_buffers: 64MB
+  resources:
+    requests: { cpu: 100m, memory: 192Mi }
+    limits: { memory: 512Mi }
+  # node failure: the operator notices the primary is gone within seconds and promotes a replica;
+  # it does not need the dead node's pod to be evicted first.
+  failoverDelay: 0

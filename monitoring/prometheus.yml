@@ -1,0 +1,33 @@
+# Prometheus for the Docker Compose stack. Prometheus PULLS ("scrapes") GET /metrics from every
+# target every 5 s and stores each number as a time series. Grafana draws from it.
+# The Kubernetes version (k8s/50-monitoring.yaml) finds pods through the Kubernetes API instead.
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Agents can be scaled (docker compose up --scale plot-agent=3). Docker's DNS returns one
+  # address per copy, so DNS discovery finds every copy without editing this file.
+  - job_name: agents
+    dns_sd_configs:
+      - names: [plot-agent, character-agent, dialogue-agent, editor-agent, critic-agent, host-agent, persona-agent]
+        type: A
+        port: 9100
+        refresh_interval: 10s
+
+  - job_name: orchestrator
+    dns_sd_configs:
+      - names: [orchestrator]
+        type: A
+        port: 9100
+
+  - job_name: api
+    metrics_path: /metrics/
+    dns_sd_configs:
+      - names: [api]
+        type: A
+        port: 8000
+
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]

@@ -1,0 +1,69 @@
+# The orchestrator: TWO copies (step 7). Each running story is owned by one of them through a
+# lease in Redis (story:<id>:lease); if one dies its stories move to the other within LEASE_MS
+# (15 s), and on a normal stop (SIGTERM) it hands them over at once. A RollingUpdate is now safe:
+# a brief overlap only shares stories, and the version check in PostgreSQL still allows one commit
+# per version. Spread over different nodes, so one VM failure leaves an orchestrator running.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator
+  namespace: storycloud
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 1, maxSurge: 1 }
+  selector:
+    matchLabels:
+      app: orchestrator
+  template:
+    metadata:
+      labels:
+        app: orchestrator
+        tier: control
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+    spec:
+      topologySpreadConstraints:          # prefer one copy per node
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: { app: orchestrator } }
+      terminationGracePeriodSeconds: 15
+      # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
+      tolerations:
+        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
+      containers:
+        - name: orchestrator
+          image: storycloud:dev
+          imagePullPolicy: Never
+          command: ["python", "-m", "app.orchestrator"]
+          envFrom:
+            - configMapRef: { name: storycloud-config }
+            - secretRef: { name: storycloud-secrets }
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+          livenessProbe:          # the scheduler loop touches /tmp/alive every second
+            exec:
+              command: ["sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/alive) )) -lt 60"]
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+---
+# PodDisruptionBudget: a VOLUNTARY disruption (kubectl drain for VM maintenance, a node upgrade)
+# may never take orchestrator below 1 ready copy: someone always holds the story leases.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: orchestrator
+  namespace: storycloud
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: orchestrator }

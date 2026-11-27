@@ -1,0 +1,6 @@
+# A namespace groups everything StoryCloud owns, separate from other apps in the cluster
+# (e.g. Lab 5's static-site in "default"). Delete it and everything inside goes with it.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: storycloud
