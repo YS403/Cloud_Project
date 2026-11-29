@@ -83,6 +83,8 @@ jobs, and more jobs should mean more agent copies.
 - Similarity checks are crude (character overlap, not meaning). Embeddings would be better, at
   the cost of another model.
 - Small models still make continuity slips. The story bible (step 5b) gives them facts to keep.
+  *(Later removed, decision #46: the cast's character sheets + the last 6 passages cover a
+  5-passage story.)*
 - The writer rules are fixed. A learning or LLM-based director could adapt to the genre.
 
 ## Try it

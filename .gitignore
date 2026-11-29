@@ -29,6 +29,6 @@ steps/.demo-story
 Thumbs.db
 
 # personal learning material (kept locally, not published)
-steps/
+/steps/
 docs/steps/05b-story-bible.md
 tools/llm_speed.py

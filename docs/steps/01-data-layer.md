@@ -54,6 +54,9 @@ This is the 12-factor app rule: keep config out of code. In Kubernetes it become
 | Stored | On disk, in transactions (ACID) | In RAM. AOF logs writes to disk, but it is not the system of record |
 | If wiped | Stories lost (so it needs backups and replicas later) | Nothing permanent lost; it is rebuilt from PostgreSQL |
 
+*Later: the story bible was removed (decision #46). PostgreSQL got 2 synchronous replicas
+(CloudNativePG), and Redis lost its disk on purpose (disposable); see [step 7](07-high-availability.md).*
+
 ## Consistency: the commit rule (demo part 4)
 
 ```sql

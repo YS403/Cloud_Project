@@ -3,26 +3,27 @@
 // "agents at work" desk (one live box per agent and per character), and the proposal swiper.
 // Live data: GET /api/agents (heartbeats) and the story's WebSocket (drafts + activity events).
 import { useEffect, useRef, useState } from "react";
-import { CaretDown, CaretLeft, CaretRight, Check, Triangle } from "@phosphor-icons/react";
+import { CaretDown, CaretLeft, CaretRight, ChatsCircle, Check, Compass, HandWaving, MaskHappy, PenNib, Scales,
+         UsersThree } from "@phosphor-icons/react";
 import { api } from "./lib";
 
-// One colour per role, all with the same mark: the triangle (the app's agent symbol from the start).
+// One colour AND one icon per role, so agents can be told apart at a glance (and without colour).
 export const ROLES = {
-  plot:      { label: "Plot",      Icon: Triangle,        bg: "#C8102E", fg: "#fff",    does: "Moves the story forward: events, twists, discoveries." },
-  character: { label: "Character", Icon: Triangle,       bg: "#5C3A21", fg: "#fff",    does: "Creates the cast: spots new characters and gives each one its own persona agent." },
-  dialogue:  { label: "Dialogue",  Icon: Triangle,      bg: "#D49A00", fg: "#2B1A0E", does: "Writes conversations when no persona scene is possible." },
-  editor:    { label: "Editor",    Icon: Triangle, bg: "#1F4E79", fg: "#fff",    does: "Polishes the winning passage: grammar, flow, repetition." },
-  critic:    { label: "Critic",    Icon: Triangle,           bg: "#2B1A0E", fg: "#FFD200", does: "Judges every proposal. Its vote counts double." },
-  host:      { label: "Host",      Icon: Triangle, bg: "#0F766E", fg: "#fff",    does: "Reads the chat and turns what readers say into instructions for the team." },
-  persona:   { label: "Persona",   Icon: Triangle,        bg: "#9C2F6E", fg: "#fff",    does: "Plays ONE character: speaks in their voice and judges passages about them." },
+  plot:      { label: "Plot",      Icon: Compass,     bg: "#C8102E", fg: "#fff",    does: "Moves the story forward: events, twists, discoveries." },
+  character: { label: "Character", Icon: UsersThree,  bg: "#5C3A21", fg: "#fff",    does: "Creates the cast: spots new characters and gives each one its own persona agent." },
+  dialogue:  { label: "Dialogue",  Icon: ChatsCircle, bg: "#D49A00", fg: "#2B1A0E", does: "Writes conversations when no persona scene is possible." },
+  editor:    { label: "Editor",    Icon: PenNib,      bg: "#1F4E79", fg: "#fff",    does: "Polishes the winning passage: grammar, flow, repetition." },
+  critic:    { label: "Critic",    Icon: Scales,      w: "bold", bg: "#2B1A0E", fg: "#FFD200", does: "Judges every proposal. Its vote counts double." },
+  host:      { label: "Host",      Icon: HandWaving,  bg: "#0F766E", fg: "#fff",    does: "Reads the chat and turns what readers say into instructions for the team." },
+  persona:   { label: "Persona",   Icon: MaskHappy,   bg: "#9C2F6E", fg: "#fff",    does: "Plays ONE character: speaks in their voice and judges passages about them." },
 };
 
-// A role's icon in a tinted circle (avatars in boxes, chips and chat).
+// A role's icon centred in a tinted circle (avatars in boxes, chips and chat).
 export function RoleMark({ role, size = 22 }) {
   const r = ROLES[role] || ROLES.plot;
   return (
     <span className="role-mark" style={{ background: r.bg, color: r.fg, width: size, height: size }} aria-hidden="true">
-      <r.Icon size={Math.round(size * 0.55)} weight="fill" />
+      <r.Icon size={Math.round(size * 0.62)} weight={r.w || "fill"} />
     </span>
   );
 }
@@ -38,7 +39,7 @@ export function Badge({ role, name, small }) {
   const r = ROLES[role] || { label: role || "?", bg: "#777", fg: "#fff" };
   return (
     <span className={`badge ${small ? "small" : ""}`} style={{ background: r.bg, color: r.fg }} title={r.does}>
-      {r.Icon && <r.Icon size={small ? 9 : 10} weight="fill" />}{name || r.label}
+      {r.Icon && <r.Icon size={small ? 9 : 10} weight={r.w || "fill"} />}{name || r.label}
     </span>
   );
 }

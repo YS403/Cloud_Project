@@ -80,6 +80,8 @@ agents. That is a simple form of back-pressure.
 ## Known weak points (fixed in later steps; good for critical evaluation)
 
 - **One orchestrator is a single point of failure.** Step 7 adds leader election or per-story leases.
+  *(Done: per-story leases, 2 orchestrators; a dead one's stories move in <=15 s, measured 16 s on
+  Azure. See [step 7](07-high-availability.md).)*
 - **Dead agents stay listed as consumers** in `XINFO GROUPS`. This is harmless, but they should be
   cleaned up (`XGROUP DELCONSUMER`).
 - **The critic is a single judge.** Step 5 lets other agent types vote too.

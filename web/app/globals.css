@@ -80,11 +80,17 @@ main { flex: 1; min-height: 0; width: 100%; max-width: 1520px; margin: 0 auto; p
 .chip-mark { display: inline-flex; border-radius: 50%; }
 .chip-mark.busy { animation: ring 1.6s var(--ease) infinite; }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 rgba(255, 244, 214, 0.5); } 100% { box-shadow: 0 0 0 7px rgba(255, 244, 214, 0); } }
+/* the hover card: wraps its text (the chip itself is nowrap) and fits the screen */
 .tip {
-  display: none; position: absolute; top: calc(100% + 10px); left: 0; width: 260px; z-index: 20;
+  display: none; position: absolute; top: calc(100% + 10px); left: 0; z-index: 20;
+  width: max-content; max-width: min(300px, calc(100vw - 32px)); white-space: normal; overflow-wrap: break-word;
   background: var(--choc); color: var(--cream); padding: 12px 14px; border-radius: var(--r-card);
-  font-weight: 400; font-size: 12.5px; line-height: 1.5; box-shadow: var(--shadow-3);
+  font-weight: 400; font-size: 12.5px; line-height: 1.5; box-shadow: var(--shadow-3); text-align: left;
 }
+.tip::before { content: ""; position: absolute; top: -5px; left: 18px; width: 10px; height: 10px; background: var(--choc); transform: rotate(45deg); }
+/* the last chips open their card to the left, so it never runs off the right edge */
+.team-nav .chip:nth-last-child(-n+2) .tip { left: auto; right: 0; }
+.team-nav .chip:nth-last-child(-n+2) .tip::before { left: auto; right: 18px; }
 .tip b, .tip span { display: block; }
 .tip b { margin-bottom: 3px; }
 .tip-meta { margin-top: 8px; color: var(--gold); font-size: 11.5px; font-family: var(--font-mono); }

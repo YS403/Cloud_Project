@@ -30,6 +30,13 @@ Then open the address it prints (Ubuntu's IP, e.g. `http://172.29.127.176`).
 | Deployment + Service | Web (Next.js) | |
 | Ingress (Traefik in MicroK8s 1.35) | `/` -> web, `/api` + `/ws` -> api | The single entry point, like our nginx gateway |
 
+**Changed in later steps** (this table is the 6b starting point):
+- PostgreSQL -> a CloudNativePG cluster of 3 (`pg-rw` / `pg-r`); Redis -> a Deployment with no disk;
+  orchestrator -> 2 copies with per-story leases; API 3 and web 2 copies; agents autoscaled by KEDA
+  ([step 7](07-high-availability.md)).
+- Ollama -> a DaemonSet, one per node ([step 8](08-azure-terraform.md)).
+- The archivist agent (and the story bible) was removed (decision #46).
+
 ## Concepts you saw for real
 
 **Images must be in the cluster.** Kubernetes doesn't use Docker's image store. One node: `docker save`

@@ -1,5 +1,7 @@
 # StoryCloud
 
+[![CI](https://github.com/YS403/Cloud_Project/actions/workflows/ci.yml/badge.svg)](https://github.com/YS403/Cloud_Project/actions/workflows/ci.yml)
+
 A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO4219/CO7219 coursework).
 
 **To run it: see [HOW_TO_RUN.md](HOW_TO_RUN.md)** (double-click `start.bat` on Windows, or `./run.sh`).
@@ -27,10 +29,11 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 | 4 | Ollama: real models, per-role models, live drafts | [docs/steps/04-ollama.md](docs/steps/04-ollama.md) | done |
 | 5 | Agent team: writer choice, weighted voting, editor, guardrails, chat, persona agents | [docs/steps/05a-agent-team.md](docs/steps/05a-agent-team.md) | done |
 | 6 | Kubernetes (MicroK8s): app tier, self-healing, rolling updates, RBAC, persona-controller | [6b](docs/steps/06b-kubernetes-app.md), [6c](docs/steps/06c-kubernetes-demos.md) | done |
-| 7 | High availability: CloudNativePG (3 instances, synchronous), read-only fallback, disposable Redis, 2 orchestrators with leases, KEDA autoscaling, PDBs, spread over nodes | `k8s/` | built, being tested |
-| 8 | Azure with Terraform: 3 VMs, network, firewall, load balancer, cloud-init installs MicroK8s | `infra/terraform/` | done |
-| 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | `monitoring/` | done |
-| 10 | Load and failover tests (k6, `tools/failover_test.py`) | `tools/` | built, being run |
+| 7 | High availability: CloudNativePG (3 instances, synchronous), read-only fallback, disposable Redis, 2 orchestrators with leases, KEDA autoscaling, PDBs, spread over nodes | [docs/steps/07-high-availability.md](docs/steps/07-high-availability.md) | built; KEDA tested locally |
+| 8 | Azure with Terraform: 3 VMs, network, firewall, load balancer, cloud-init installs MicroK8s | [docs/steps/08-azure-terraform.md](docs/steps/08-azure-terraform.md) | done |
+| 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | [docs/steps/09-monitoring.md](docs/steps/09-monitoring.md) | done |
+| 10 | Load and failover tests (k6, `tools/failover_test.py`) | [docs/steps/10-load-and-failover-tests.md](docs/steps/10-load-and-failover-tests.md) | built, being run |
+| 11 | CI: GitHub Actions checks every push (lint, builds, Terraform, k8s YAML, end-to-end smoke test) | [docs/steps/11-ci-cd.md](docs/steps/11-ci-cd.md) | built |
 
 ## Run
 

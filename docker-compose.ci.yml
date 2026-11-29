@@ -1,0 +1,16 @@
+# CI only (GitHub Actions): run the whole stack in MOCK mode without downloading Ollama or a model.
+# The agents use LLM_PROVIDER=mock (placeholder text), so the model server is never called; these
+# two stand-ins just satisfy the other services' depends_on.
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ci.yml docker compose up -d --build
+services:
+  ollama:
+    image: busybox:1.36
+    entrypoint: ["sleep", "infinity"]
+    volumes: !reset []
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 2s
+      retries: 3
+  ollama-pull:
+    image: busybox:1.36
+    entrypoint: ["true"]

@@ -60,6 +60,18 @@ again.
 in `localStorage`. There are no passwords. Say this honestly in the report, and name the real fix
 (sessions or JWT behind the gateway).
 
+## Later UI changes (agents made visible)
+
+- **One colour and one icon per agent role** (`web/app/agents.jsx`, `ROLES`), the same everywhere:
+  navbar chips, the live agent boxes, badges on passages and votes, chat avatars.
+  Plot = compass, Character = group of people, Dialogue = speech bubbles, Editor = pen nib,
+  Critic = scales, Host = waving hand, Persona = theatre mask. Before, every role had the same
+  triangle, so roles could only be told apart by colour (bad for colour-blind users).
+- **Hover cards on the navbar chips** (`.tip` in `globals.css`): what the agent does, how many
+  copies run, and whether it is busy. Fix: the card inherited the chip's `white-space: nowrap`, so
+  long text ran out of the card and was cut off. It now wraps (`max-width: min(300px, 100vw - 32px)`),
+  and the last chips open their card to the LEFT so it never runs off the screen.
+
 ## Weak point right now (fixed in 3c)
 
 WebSockets go **straight to `ws://localhost:8000`**, which is only api copy 1. HTTP goes through Next.js.

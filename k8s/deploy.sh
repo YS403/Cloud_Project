@@ -82,8 +82,8 @@ $K apply -f k8s/12-migrate-job.yaml
 $K -n $NS delete deployment ollama --ignore-not-found
 $K -n $NS delete pvc ollama-models --ignore-not-found
 
-# the app tier (step 6b) - applied when its files exist
-for f in k8s/2*.yaml k8s/3*.yaml k8s/4*.yaml; do [ -f "$f" ] && $K apply -f "$f"; done
+# the app tier (step 6b), autoscaling (45) and monitoring (50) - applied when their files exist
+for f in k8s/2*.yaml k8s/3*.yaml k8s/4*.yaml k8s/5*.yaml; do [ -f "$f" ] && $K apply -f "$f"; done
 
 # after the move, restart everything that read the old DATABASE_URL (env vars are read at start)
 if [ -n "$MOVED" ]; then

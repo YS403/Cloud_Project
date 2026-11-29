@@ -1,0 +1,92 @@
+# Continuous integration: on every push and pull request, check that StoryCloud still builds and
+# still WORKS end to end. Nothing is deployed and no secrets are needed.
+#
+#   checks  code and config: Python, the Next.js build, Terraform, Kubernetes YAML, shell scripts
+#   e2e     the whole system in Docker Compose (mock mode), driven by tools/smoke_test.py
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:            # "Run workflow" button in the Actions tab
+
+permissions:
+  contents: read                # least privilege: CI only reads the code
+
+concurrency:                    # a newer push cancels the older run of the same branch
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Python: install the real dependencies, catch syntax errors and undefined names, and import
+      # every module (an import error would crash a container at start)
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt ruff==0.6.9
+      - name: Python lint (errors only)
+        run: ruff check --select E9,F63,F7,F82 app tools
+      - name: Import every app module
+        run: |
+          for m in app/*.py; do
+            mod="app.$(basename "$m" .py)"; [ "$mod" = "app.__init__" ] && continue
+            python -c "import $mod" || { echo "::error file=$m::cannot import $mod"; exit 1; }
+          done
+
+      # Web: the production build fails on bad imports or JSX errors
+      - uses: actions/setup-node@v4
+        with: { node-version: "20", cache: npm, cache-dependency-path: web/package-lock.json }
+      - name: Build the web app
+        working-directory: web
+        run: npm ci --no-audit --no-fund && npm run build
+
+      # Terraform: formatting + a validity check, without any Azure login (no backend, no state)
+      - uses: hashicorp/setup-terraform@v3
+        with: { terraform_wrapper: false }
+      - name: Terraform fmt + validate
+        working-directory: infra/terraform
+        run: terraform fmt -check -diff && terraform init -backend=false -input=false && terraform validate
+
+      # Kubernetes: every manifest against the API schemas (operator types such as KEDA's
+      # ScaledObject or CloudNativePG's Cluster have no built-in schema, so they are skipped)
+      - name: Validate Kubernetes manifests
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          ./kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.31.0 \
+            $(ls k8s/*.yaml | grep -v persona-template)
+
+      # Shell scripts: real errors only (not style)
+      - name: ShellCheck
+        run: shellcheck -S error run.sh k8s/*.sh db/*.sh
+
+  e2e:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: docker-compose.yml:docker-compose.ci.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Settings for this run (mock model, random password)
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+          sed -i "s/^LLM_PROVIDER=.*/LLM_PROVIDER=mock/" .env
+      - name: Build and start the stack
+        run: docker compose up -d --build --scale api=2
+      - name: Smoke test (a story written end to end, chat, votes)
+        run: python3 tools/smoke_test.py --timeout 300
+      - name: Logs if anything failed
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --tail 80 migrate orchestrator api plot-agent critic-agent host-agent
+      - name: Stop
+        if: always()
+        run: docker compose down -v
