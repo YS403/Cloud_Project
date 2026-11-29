@@ -122,7 +122,12 @@ k get pdb                              # how many copies may be down at once
 k delete pod pg-1                      # failover: a replica becomes primary (see step 10)
 ```
 
+## Tested
+
+All 5 failover scenarios and a Redis wipe mid-story passed on this cluster: 0 failed user
+requests, automatic database promotion (`pg-1` -> `pg-2`). Details and one bug the Redis test
+found: [step 10](10-load-and-failover-tests.md).
+
 ## Still to do
 
-- Run the failover test (`tools/failover_test.py postgres`) and the Redis wipe on this cluster.
 - The same on the 3 Azure VMs (step 8), plus switching one VM off.

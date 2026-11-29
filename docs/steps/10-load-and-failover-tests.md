@@ -29,6 +29,38 @@ python3 failover_test.py postgres --base http://localhost --kubectl "microk8s ku
 
 Record for each: the numbers it prints + a Grafana screenshot of the same minutes.
 
+### Results: local MicroK8s, 29 Nov (real model, a story running during the tests)
+
+Probes every 0.5 s for 100 s; each scenario broke one part 10 s in.
+
+| Scenario | Failed reads | Failed writes | What else happened |
+|---|---|---|---|
+| `api` (1 of 3 pods deleted) | 0 / 201 | 0 / 201 | |
+| `orchestrator` (1 of 2 deleted) | 0 / 202 | 0 / 202 | the story kept going: v2 -> v4 |
+| `agent` (every plot-agent pod deleted) | 0 / 200 | 0 / 200 | replaced; the story then finished (v5) |
+| `postgres` (PRIMARY `pg-1` deleted) | 0 / 193 | 0 / 193 | **`pg-2` promoted automatically**; `pg-1` came back as a replica; cluster healthy |
+| `redis` (pod deleted, comes back EMPTY) | 0 / 201 | 0 / 201 | health showed "down" for ~3 s, then read-write |
+
+Why the database failover shows 0 failed writes: the promotion took a few seconds, and the
+API's connection pool waits up to 3 s for a working connection before giving up, so the
+requests were slower (193 probes instead of ~200 in 100 s) instead of failing. The read-only mode
+exists for longer failovers (e.g. a whole node down); it was not needed here. Say exactly this in
+the report: "0 failed, but delayed", not "no impact".
+
+**Redis wipe with a story in progress** (story 169, 4 passages): Redis was deleted right after
+v1, while a reader's question was in flight. The question was answered 17 s later, and the story
+went on to finish (v4) 341 s later, with nothing done by hand.
+
+**Bug found and fixed by this test.** During the Redis restart, *opening a story* failed once:
+the story snapshot also read the activity log from Redis, so a Redis outage broke a page whose
+data is all in PostgreSQL. The same was true for writes: create story, chat, ideas and votes are
+saved in PostgreSQL first and THEN announced through Redis, so a Redis error turned a saved
+change into an error for the user (and a retried "create story" would make a duplicate).
+Fix (`app/api.py`): the log is skipped if Redis is unreachable, and announcements are best
+effort (`notify()`); a chat whose job couldn't be queued is re-queued from PostgreSQL by the
+orchestrator. Counted in `storycloud_api_redis_skipped_total`.
+After the fix, while Redis restarted: open story 0/83 failed, create story 0/21, send chat 0/83.
+
 ## Load test: `tools/load/readers.js` (k6)
 
 Simulated readers: open the story list, open a story, hold its WebSocket for 10-20 s (live
@@ -57,6 +89,6 @@ API copies would help (they are stateless: `k scale deploy/api --replicas=4`).
 
 ## Still to run
 
-- `failover_test.py` for all 5 scenarios on local MicroK8s, then on Azure.
+- `failover_test.py` for all 5 scenarios on Azure (done locally, see above).
 - k6 with PEAK 100 (and higher until something breaks: find the limit and name the bottleneck).
 - Pull the plug on one Azure VM during a story.

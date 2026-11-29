@@ -25,6 +25,7 @@ from typing import Literal
 
 import psycopg
 import redis.asyncio as aioredis
+from redis.exceptions import RedisError
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from psycopg.rows import dict_row
@@ -87,6 +88,16 @@ def dumps(obj):
     return json.dumps(obj, default=str)  # default=str turns dates into text
 
 
+async def notify(channel, message):
+    """Push a live update AFTER the change is saved in PostgreSQL. Best effort: if Redis is
+    restarting, the change is still saved and viewers see it on their next snapshot, so the request
+    must not fail (a failed "create story" would make the user retry and create it twice)."""
+    try:
+        await r.publish(channel, message)
+    except RedisError:
+        metrics.REDIS_DOWN.inc()
+
+
 # ---- live updates: one Redis subscription per instance, fanned out to local sockets --------
 
 async def send_room(room, text):
@@ -126,7 +137,7 @@ async def presence(story_id, force=False):
     if not force and last_viewers.get(str(story_id)) == n:
         return  # unchanged: don't flood the channel
     last_viewers[str(story_id)] = n
-    await r.publish(c.updates(story_id), dumps({"type": "presence", "viewers": n}))
+    await notify(c.updates(story_id), dumps({"type": "presence", "viewers": n}))
 
 
 async def presence_loop():
@@ -287,7 +298,7 @@ async def create_story(body: NewStory):
         "INSERT INTO stories (title, genre, premise, max_passages, created_by) VALUES (%s, %s, %s, %s, %s) "
         "RETURNING id, title, genre, status, version, max_passages, updated_at",
         (body.title, body.genre, body.premise, body.max_passages, body.user_id), one=True)
-    await r.publish(c.updates(row["id"]), dumps({"type": "created", "story": row}))
+    await notify(c.updates(row["id"]), dumps({"type": "created", "story": row}))
     return row
 
 
@@ -300,7 +311,12 @@ async def snapshot(story_id):
                            "WHERE story_id = %s ORDER BY version", (story_id,))
     ideas = await read("SELECT i.id, i.text, i.votes, i.steer, u.nickname FROM ideas i LEFT JOIN users u ON u.id = i.user_id "
                         "WHERE i.story_id = %s AND i.status = 'open' ORDER BY i.steer DESC, i.votes DESC, i.id LIMIT 20", (story_id,))
-    log = [json.loads(x) for x in reversed(await r.lrange(f"story:{story_id}:log", 0, 49))]
+    # the activity log lives in Redis (disposable, AP): if Redis is restarting, show the story without
+    # it instead of failing the whole page - everything else here comes from PostgreSQL
+    try:
+        log = [json.loads(x) for x in reversed(await r.lrange(f"story:{story_id}:log", 0, 49))]
+    except RedisError:
+        log = []
     cast_rows = await read("SELECT id, name, description, personality, voice, goal, traits, created_by "
                             "FROM characters WHERE story_id = %s ORDER BY id", (story_id,))
     chat = await read("SELECT * FROM (SELECT id, author, role, text, intent, created_at FROM chat_messages "
@@ -327,7 +343,7 @@ async def set_status(story_id: int, body: StatusChange):
                       "RETURNING id, status", (body.status, story_id), one=True)
     if row is None:
         raise HTTPException(409, "story not found or already finished")
-    await r.publish(c.updates(story_id), dumps({"type": "status", "story_id": story_id, "status": body.status}))
+    await notify(c.updates(story_id), dumps({"type": "status", "story_id": story_id, "status": body.status}))
     return row
 
 
@@ -353,7 +369,7 @@ async def add_idea(story_id: int, body: NewIdea):
         "INSERT INTO ideas (story_id, user_id, text, steer) VALUES (%s, %s, %s, %s) "
         "RETURNING id, text, votes, steer, (SELECT nickname FROM users WHERE id = %s) AS nickname",
         (story_id, body.user_id, body.text.strip(), body.steer, body.user_id), one=True)
-    await r.publish(c.updates(story_id), dumps({"type": "idea", "idea": row}))
+    await notify(c.updates(story_id), dumps({"type": "idea", "idea": row}))
     return row
 
 
@@ -373,7 +389,7 @@ async def chat(story_id: int, body: ChatMessage):
     msg = await query("INSERT INTO chat_messages (story_id, user_id, author, text) VALUES (%s, %s, %s, %s) "
                       "RETURNING id, author, role, text, intent, created_at",
                       (story_id, body.user_id, author, body.text.strip()), one=True)
-    await r.publish(c.updates(story_id), dumps({"type": "chat", "message": msg}))
+    await notify(c.updates(story_id), dumps({"type": "chat", "message": msg}))
     # what the host needs to understand the message: the story so far and the cast
     story = await query("SELECT premise, version FROM stories WHERE id = %s", (story_id,), one=True)
     recent = await query("SELECT text FROM (SELECT version, text FROM passages WHERE story_id = %s "
@@ -381,10 +397,14 @@ async def chat(story_id: int, body: ChatMessage):
     cast_rows = await query("SELECT name, description, personality, goal, traits FROM characters "
                             "WHERE story_id = %s ORDER BY id", (story_id,))
     ctx = {"premise": story["premise"], "recent": [p["text"] for p in recent], "cast": cast_rows}
-    await r.xadd(c.jobs("host"), {"kind": "chat", "story_id": story_id, "round": "chat",
-                                  "base_version": story["version"], "message_id": msg["id"], "text": body.text.strip(),
-                                  "user_id": body.user_id or "", "cast": dumps([ch["name"] for ch in cast_rows]),
-                                  "context": dumps(ctx), "reply_to": c.CHAT_REPLIES}, maxlen=2000, approximate=True)
+    try:
+        await r.xadd(c.jobs("host"), {"kind": "chat", "story_id": story_id, "round": "chat",
+                                      "base_version": story["version"], "message_id": msg["id"], "text": body.text.strip(),
+                                      "user_id": body.user_id or "", "cast": dumps([ch["name"] for ch in cast_rows]),
+                                      "context": dumps(ctx), "reply_to": c.CHAT_REPLIES}, maxlen=2000, approximate=True)
+    except RedisError:
+        # the message is saved; the orchestrator re-queues unanswered messages from PostgreSQL
+        metrics.REDIS_DOWN.inc()
     return msg
 
 
@@ -401,7 +421,7 @@ async def vote(idea_id: int, body: Vote):
             raise HTTPException(409, "already voted")
         row = await (await conn.execute("UPDATE ideas SET votes = votes + 1 WHERE id = %s "
                                         "RETURNING id, story_id, votes", (idea_id,))).fetchone()
-    await r.publish(c.updates(row["story_id"]), dumps({"type": "votes", "idea_id": idea_id, "votes": row["votes"]}))
+    await notify(c.updates(row["story_id"]), dumps({"type": "votes", "idea_id": idea_id, "votes": row["votes"]}))
     return row
 
 

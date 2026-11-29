@@ -44,6 +44,7 @@ LATENCY = Histogram("storycloud_http_request_seconds", "API response time", ["ro
                     buckets=(.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5))
 SOCKETS = Gauge("storycloud_websockets_open", "Open WebSocket connections on this API copy")
 READ_ONLY = Counter("storycloud_api_read_fallbacks_total", "Reads served by a database REPLICA because the primary was unreachable")
+REDIS_DOWN = Counter("storycloud_api_redis_skipped_total", "Live updates or jobs the API skipped because Redis was unreachable (the change itself was saved)")
 
 
 def serve():
