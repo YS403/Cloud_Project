@@ -1,0 +1,7 @@
+time,label,stories,passages_target,passages_committed,stories_finished,seconds,passages_per_min,passage_s_p50,passage_s_p95,passage_s_max,http_errors,nodes,writer_roles
+2026-11-29 18:37,"C1 real model gemma3:1b, 1 story x 2 passages, default copies",1,2,2,1,223.7,0.54,111.9,121.6,121.6,0,storycloud-k8s-node1:1 storycloud-k8s-node3:1,plot:2
+2026-11-29 18:55,"C1 real model gemma3:1b, 3 stories x 2 passages, default copies",3,6,6,3,931.0,0.39,300.6,607.0,607.0,0,storycloud-k8s-node1:2 storycloud-k8s-node3:4,dialogue:3 plot:3
+2026-11-29 19:21,"C2 mock (1.5 s per call), 1 stories x 5 passages, default copies",1,5,5,1,41.8,7.17,8.5,9.2,9.2,0,storycloud-k8s-node1:1 storycloud-k8s-node3:4,character:1 dialogue:2 plot:2
+2026-11-29 19:22,"C2 mock (1.5 s per call), 3 stories x 5 passages, default copies",3,15,15,3,48.8,18.45,8.8,12.7,12.9,0,storycloud-k8s-node1:3 storycloud-k8s-node3:12,character:3 dialogue:6 plot:6
+2026-11-29 19:23,"C2 mock (1.5 s per call), 6 stories x 5 passages, default copies",6,30,30,6,49.9,36.08,8.7,12.0,13.4,0,storycloud-k8s-node1:9 storycloud-k8s-node2:6 storycloud-k8s-node3:15,character:6 dialogue:12 plot:12
+2026-11-29 19:28,"C2 mock (1.5 s per call), 12 stories x 5 passages, default copies",12,60,60,12,101.4,35.5,13.0,33.7,39.0,0,storycloud-k8s-node1:11 storycloud-k8s-node2:21 storycloud-k8s-node3:28,character:12 dialogue:24 plot:24

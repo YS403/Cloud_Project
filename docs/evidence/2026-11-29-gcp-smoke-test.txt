@@ -1,0 +1,15 @@
+PASS API is up (api-6d5bb6cb84-w6bcc)
+PASS database is read-write
+PASS web page answers
+     story 1 started, waiting for the agents...
+FAIL story finished with 3 passages (status running, v2, 1203 s)
+
+# Follow-up check after the 20-minute limit (the script's FAIL above was its time limit, not an error)
+PASS story finished with 3 passages (status finished, v3)
+     v1 18:01:07 UTC  plot      storycloud-k8s-node3  score 7.8
+     v2 18:09:34 UTC  dialogue  storycloud-k8s-node2  score 7.0
+     v3 18:16:19 UTC  dialogue  storycloud-k8s-node2  score 7.0
+PASS reader's chat message answered by an agent (host)
+PASS passage v1: 2 proposals, winner's votes: characterx1=7.5, criticx2=8.0
+PASS passage v2: 2 proposals, winner's votes: plotx1=7.0, criticx2=7.0, criticx2=7.0
+PASS passage v3: 2 proposals, winner's votes: plotx1=7.0, criticx2=7.0

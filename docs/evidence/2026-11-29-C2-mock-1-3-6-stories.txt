@@ -1,0 +1,78 @@
+===== 1 stories
+API: api-5bcf66677-8n6dm  database: read-write
+started 1 stories: [6]
+       0s  passages 0/5  finished stories 0/1
+      10s  passages 1/5  finished stories 0/1
+      20s  passages 2/5  finished stories 0/1
+      30s  passages 3/5  finished stories 0/1
+      40s  passages 4/5  finished stories 0/1
+      50s  passages 5/5  finished stories 1/1
+
+                time  2026-11-29 19:21
+               label  C2 mock (1.5 s per call), 1 stories x 5 passages, default copies
+             stories  1
+     passages_target  5
+  passages_committed  5
+    stories_finished  1
+             seconds  41.8
+    passages_per_min  7.17
+       passage_s_p50  8.5
+       passage_s_p95  9.2
+       passage_s_max  9.2
+         http_errors  0
+               nodes  storycloud-k8s-node1:1 storycloud-k8s-node3:4
+        writer_roles  character:1 dialogue:2 plot:2
+
+appended to docs/evidence/throughput.csv
+===== 3 stories
+API: api-5bcf66677-47jtd  database: read-write
+started 3 stories: [7, 8, 9]
+       0s  passages 0/15  finished stories 0/3
+      10s  passages 2/15  finished stories 0/3
+      20s  passages 5/15  finished stories 0/3
+      30s  passages 9/15  finished stories 0/3
+      40s  passages 12/15  finished stories 1/3
+      50s  passages 15/15  finished stories 3/3
+
+                time  2026-11-29 19:22
+               label  C2 mock (1.5 s per call), 3 stories x 5 passages, default copies
+             stories  3
+     passages_target  15
+  passages_committed  15
+    stories_finished  3
+             seconds  48.8
+    passages_per_min  18.45
+       passage_s_p50  8.8
+       passage_s_p95  12.7
+       passage_s_max  12.9
+         http_errors  0
+               nodes  storycloud-k8s-node1:3 storycloud-k8s-node3:12
+        writer_roles  character:3 dialogue:6 plot:6
+
+appended to docs/evidence/throughput.csv
+===== 6 stories
+API: api-5bcf66677-8n6dm  database: read-write
+started 6 stories: [10, 11, 12, 13, 14, 15]
+       0s  passages 0/30  finished stories 0/6
+      10s  passages 3/30  finished stories 0/6
+      20s  passages 9/30  finished stories 0/6
+      30s  passages 16/30  finished stories 0/6
+      40s  passages 23/30  finished stories 0/6
+      50s  passages 30/30  finished stories 6/6
+
+                time  2026-11-29 19:23
+               label  C2 mock (1.5 s per call), 6 stories x 5 passages, default copies
+             stories  6
+     passages_target  30
+  passages_committed  30
+    stories_finished  6
+             seconds  49.9
+    passages_per_min  36.08
+       passage_s_p50  8.7
+       passage_s_p95  12.0
+       passage_s_max  13.4
+         http_errors  0
+               nodes  storycloud-k8s-node1:9 storycloud-k8s-node2:6 storycloud-k8s-node3:15
+        writer_roles  character:6 dialogue:12 plot:12
+
+appended to docs/evidence/throughput.csv

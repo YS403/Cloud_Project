@@ -1,0 +1,43 @@
+API: api-6d5bb6cb84-qx4rm  database: read-write
+started 1 stories: [2]
+       0s  passages 0/2  finished stories 0/1
+      10s  passages 0/2  finished stories 0/1
+      20s  passages 0/2  finished stories 0/1
+      31s  passages 0/2  finished stories 0/1
+      41s  passages 0/2  finished stories 0/1
+      51s  passages 0/2  finished stories 0/1
+      61s  passages 0/2  finished stories 0/1
+      71s  passages 0/2  finished stories 0/1
+      81s  passages 0/2  finished stories 0/1
+      91s  passages 0/2  finished stories 0/1
+     101s  passages 0/2  finished stories 0/1
+     111s  passages 0/2  finished stories 0/1
+     121s  passages 0/2  finished stories 0/1
+     131s  passages 1/2  finished stories 0/1
+     141s  passages 1/2  finished stories 0/1
+     152s  passages 1/2  finished stories 0/1
+     162s  passages 1/2  finished stories 0/1
+     172s  passages 1/2  finished stories 0/1
+     182s  passages 1/2  finished stories 0/1
+     192s  passages 1/2  finished stories 0/1
+     202s  passages 1/2  finished stories 0/1
+     212s  passages 1/2  finished stories 0/1
+     222s  passages 1/2  finished stories 0/1
+     232s  passages 2/2  finished stories 1/1
+
+                time  2026-11-29 18:37
+               label  C1 real model gemma3:1b, 1 story x 2 passages, default copies
+             stories  1
+     passages_target  2
+  passages_committed  2
+    stories_finished  1
+             seconds  223.7
+    passages_per_min  0.54
+       passage_s_p50  111.9
+       passage_s_p95  121.6
+       passage_s_max  121.6
+         http_errors  0
+               nodes  storycloud-k8s-node1:1 storycloud-k8s-node3:1
+        writer_roles  plot:2
+
+appended to docs/evidence/throughput.csv

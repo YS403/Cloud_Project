@@ -1,0 +1,113 @@
+API: api-6d5bb6cb84-w6bcc  database: read-write
+started 3 stories: [3, 4, 5]
+       0s  passages 0/6  finished stories 0/3
+      10s  passages 0/6  finished stories 0/3
+      20s  passages 0/6  finished stories 0/3
+      30s  passages 0/6  finished stories 0/3
+      41s  passages 0/6  finished stories 0/3
+      51s  passages 0/6  finished stories 0/3
+      61s  passages 0/6  finished stories 0/3
+      71s  passages 0/6  finished stories 0/3
+      81s  passages 0/6  finished stories 0/3
+      91s  passages 0/6  finished stories 0/3
+     101s  passages 0/6  finished stories 0/3
+     111s  passages 0/6  finished stories 0/3
+     121s  passages 0/6  finished stories 0/3
+     131s  passages 0/6  finished stories 0/3
+     141s  passages 0/6  finished stories 0/3
+     151s  passages 0/6  finished stories 0/3
+     161s  passages 0/6  finished stories 0/3
+     171s  passages 0/6  finished stories 0/3
+     181s  passages 0/6  finished stories 0/3
+     191s  passages 0/6  finished stories 0/3
+     201s  passages 0/6  finished stories 0/3
+     212s  passages 0/6  finished stories 0/3
+     222s  passages 0/6  finished stories 0/3
+     232s  passages 0/6  finished stories 0/3
+     242s  passages 0/6  finished stories 0/3
+     252s  passages 1/6  finished stories 0/3
+     262s  passages 1/6  finished stories 0/3
+     272s  passages 1/6  finished stories 0/3
+     282s  passages 1/6  finished stories 0/3
+     292s  passages 1/6  finished stories 0/3
+     302s  passages 2/6  finished stories 0/3
+     312s  passages 2/6  finished stories 0/3
+     322s  passages 2/6  finished stories 0/3
+     332s  passages 3/6  finished stories 0/3
+     342s  passages 3/6  finished stories 0/3
+     353s  passages 3/6  finished stories 0/3
+     363s  passages 3/6  finished stories 0/3
+     373s  passages 3/6  finished stories 0/3
+     383s  passages 3/6  finished stories 0/3
+     393s  passages 3/6  finished stories 0/3
+     403s  passages 3/6  finished stories 0/3
+     413s  passages 3/6  finished stories 0/3
+     423s  passages 3/6  finished stories 0/3
+     433s  passages 3/6  finished stories 0/3
+     443s  passages 3/6  finished stories 0/3
+     453s  passages 3/6  finished stories 0/3
+     463s  passages 3/6  finished stories 0/3
+     474s  passages 3/6  finished stories 0/3
+     484s  passages 3/6  finished stories 0/3
+     494s  passages 4/6  finished stories 1/3
+     504s  passages 4/6  finished stories 1/3
+     514s  passages 4/6  finished stories 1/3
+     524s  passages 4/6  finished stories 1/3
+     534s  passages 4/6  finished stories 1/3
+     544s  passages 4/6  finished stories 1/3
+     554s  passages 4/6  finished stories 1/3
+     564s  passages 4/6  finished stories 1/3
+     574s  passages 4/6  finished stories 1/3
+     584s  passages 4/6  finished stories 1/3
+     594s  passages 4/6  finished stories 1/3
+     604s  passages 5/6  finished stories 2/3
+     614s  passages 5/6  finished stories 2/3
+     624s  passages 5/6  finished stories 2/3
+     634s  passages 5/6  finished stories 2/3
+     645s  passages 5/6  finished stories 2/3
+     655s  passages 5/6  finished stories 2/3
+     665s  passages 5/6  finished stories 2/3
+     675s  passages 5/6  finished stories 2/3
+     685s  passages 5/6  finished stories 2/3
+     695s  passages 5/6  finished stories 2/3
+     705s  passages 5/6  finished stories 2/3
+     715s  passages 5/6  finished stories 2/3
+     725s  passages 5/6  finished stories 2/3
+     735s  passages 5/6  finished stories 2/3
+     745s  passages 5/6  finished stories 2/3
+     755s  passages 5/6  finished stories 2/3
+     765s  passages 5/6  finished stories 2/3
+     775s  passages 5/6  finished stories 2/3
+     785s  passages 5/6  finished stories 2/3
+     795s  passages 5/6  finished stories 2/3
+     805s  passages 5/6  finished stories 2/3
+     815s  passages 5/6  finished stories 2/3
+     825s  passages 5/6  finished stories 2/3
+     835s  passages 5/6  finished stories 2/3
+     845s  passages 5/6  finished stories 2/3
+     856s  passages 5/6  finished stories 2/3
+     866s  passages 5/6  finished stories 2/3
+     876s  passages 5/6  finished stories 2/3
+     886s  passages 5/6  finished stories 2/3
+     896s  passages 5/6  finished stories 2/3
+     906s  passages 5/6  finished stories 2/3
+     916s  passages 5/6  finished stories 2/3
+     926s  passages 5/6  finished stories 2/3
+     936s  passages 6/6  finished stories 3/3
+
+                time  2026-11-29 18:55
+               label  C1 real model gemma3:1b, 3 stories x 2 passages, default copies
+             stories  3
+     passages_target  6
+  passages_committed  6
+    stories_finished  3
+             seconds  931.0
+    passages_per_min  0.39
+       passage_s_p50  300.6
+       passage_s_p95  607.0
+       passage_s_max  607.0
+         http_errors  0
+               nodes  storycloud-k8s-node1:2 storycloud-k8s-node3:4
+        writer_roles  dialogue:3 plot:3
+
+appended to docs/evidence/throughput.csv
