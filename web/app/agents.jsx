@@ -3,19 +3,18 @@
 // "agents at work" desk (one live box per agent and per character), and the proposal swiper.
 // Live data: GET /api/agents (heartbeats) and the story's WebSocket (drafts + activity events).
 import { useEffect, useRef, useState } from "react";
-import { CaretDown, CaretLeft, CaretRight, ChatsCircle, Check, Compass, HandWaving, MaskHappy, PenNib, Scales,
+import { CaretDown, CaretLeft, CaretRight, ChatsCircle, Check, Compass, HandWaving, PenNib, Scales,
          UsersThree } from "@phosphor-icons/react";
 import { api } from "./lib";
 
 // One colour AND one icon per role, so agents can be told apart at a glance (and without colour).
 export const ROLES = {
   plot:      { label: "Plot",      Icon: Compass,     bg: "#C8102E", fg: "#fff",    does: "Moves the story forward: events, twists, discoveries." },
-  character: { label: "Character", Icon: UsersThree,  bg: "#5C3A21", fg: "#fff",    does: "Creates the cast: spots new characters and gives each one its own persona agent." },
-  dialogue:  { label: "Dialogue",  Icon: ChatsCircle, bg: "#D49A00", fg: "#2B1A0E", does: "Writes conversations when no persona scene is possible." },
+  character: { label: "Character", Icon: UsersThree,  bg: "#5C3A21", fg: "#fff",    does: "Creates the cast: spots new characters and writes a character sheet for each one." },
+  dialogue:  { label: "Dialogue",  Icon: ChatsCircle, bg: "#D49A00", fg: "#2B1A0E", does: "Writes conversations between the characters." },
   editor:    { label: "Editor",    Icon: PenNib,      bg: "#1F4E79", fg: "#fff",    does: "Polishes the winning passage: grammar, flow, repetition." },
   critic:    { label: "Critic",    Icon: Scales,      w: "bold", bg: "#2B1A0E", fg: "#FFD200", does: "Judges every proposal. Its vote counts double." },
   host:      { label: "Host",      Icon: HandWaving,  bg: "#0F766E", fg: "#fff",    does: "Reads the chat and turns what readers say into instructions for the team." },
-  persona:   { label: "Persona",   Icon: MaskHappy,   bg: "#9C2F6E", fg: "#fff",    does: "Plays ONE character: speaks in their voice and judges passages about them." },
 };
 
 // A role's icon centred in a tinted circle (avatars in boxes, chips and chat).
@@ -31,9 +30,8 @@ export const TEAM = ["plot", "character", "dialogue", "editor", "critic", "host"
 export const VERB = { write: "writing", vote: "judging", edit: "polishing",
                       cast: "looking for characters", line: "speaking", chat: "reading the chat" };
 
-export const roleOf = (id = "") => (id.startsWith("persona:") ? "persona" : id.split("-")[0]);
+export const roleOf = (id = "") => id.split(/[-:]/)[0];
 export const shortId = (id = "") => id.split("-").slice(-1)[0];
-export const personaNames = (id = "") => (id.startsWith("persona:") ? id.slice(8).split("+") : []);
 
 export function Badge({ role, name, small }) {
   const r = ROLES[role] || { label: role || "?", bg: "#777", fg: "#fff" };
@@ -44,18 +42,16 @@ export function Badge({ role, name, small }) {
   );
 }
 
-// The author of a passage as badges: a persona scene shows both characters.
+// The author of a passage as a badge.
 export function AuthorBadges({ agentId, role }) {
-  const names = personaNames(agentId);
-  if (names.length) return <>{names.map((n) => <Badge key={n} role="persona" name={n} />)}</>;
   return <Badge role={role || roleOf(agentId)} />;
 }
 
 // Agent ids inside log text become badges.
 export function WithBadges({ text }) {
-  const parts = text.split(/\b((?:plot|character|dialogue|editor|critic|host|persona)-[\w.-]*?-[0-9a-f]{4}|persona:[\w .'+-]+?(?=[,)]|$| -))/);
+  const parts = text.split(/\b((?:plot|character|dialogue|editor|critic|host)-[\w.-]*?-[0-9a-f]{4})/);
   return parts.map((p, i) =>
-    i % 2 ? (p.startsWith("persona:") ? <AuthorBadges key={i} agentId={p} /> : <Badge key={i} role={roleOf(p)} small />)
+    i % 2 ? <Badge key={i} role={roleOf(p)} small />
           : <span key={i}>{p}</span>);
 }
 
@@ -79,7 +75,7 @@ export function TeamNav() {
   const agents = useAgents(2000);
   return (
     <nav className="team-nav" aria-label="Agent team">
-      {[...TEAM, "persona"].map((role) => {
+      {TEAM.map((role) => {
         const r = ROLES[role];
         const n = agents.filter((a) => a.role === role).length;
         const busy = agents.some((a) => a.role === role && a.status !== "idle");
@@ -100,18 +96,17 @@ export function TeamNav() {
   );
 }
 
-// ---- the agent desk: one small box per agent (and per character persona) -------------------
+// ---- the agent desk: one small box per agent ------------------------------------------------
 
-// Fold drafts + activity events into one "card" per box. Key: the role, or "persona:<name>".
+// Fold drafts + activity events into one "card" per box, keyed by the agent's role.
 export function cardKey(m) {
-  return m.role === "persona" ? `persona:${m.character || "?"}` : m.role;
+  return m.role;
 }
 
 export function reduceCard(card, m) {
-  const base = card || { key: cardKey(m), role: m.role, name: m.character, phase: "idle" };
+  const base = card || { key: cardKey(m), role: m.role, phase: "idle" };
   if (m.type === "draft") {
-    return { ...base, phase: m.done ? "done" : "working", kind: m.kind === "persona" ? "line" : m.kind,
-             live: m.character ? m.text.replace(new RegExp(`^${m.character}:\\s*`), "") : m.text, t: Date.now() };
+    return { ...base, phase: m.done ? "done" : "working", kind: m.kind, live: m.text, t: Date.now() };
   }
   if (m.phase === "start") return { ...base, phase: "working", kind: m.kind, live: "", judged: m.judged, said: null, t: Date.now() };
   if (m.phase === "done") return { ...base, phase: "done", kind: m.kind, live: m.text ?? base.live, score: m.score,
@@ -159,7 +154,7 @@ function AutoScroll({ watch, children }) {
   );
 }
 
-export function AgentDesk({ cards, heartbeats, cast }) {
+export function AgentDesk({ cards, heartbeats }) {
   const count = (role) => heartbeats.filter((a) => a.role === role).length;
   const boxes = [
     // a box also trusts the heartbeats: if the agent is busy, show it working even when this
@@ -169,14 +164,13 @@ export function AgentDesk({ cards, heartbeats, cast }) {
       const hb = heartbeats.find((a) => a.role === role && a.status && a.status !== "idle");
       return hb && c.phase !== "working" ? { ...c, phase: "working", kind: hb.status.split(" ")[0], live: "" } : c;
     }),
-    ...cast.map((ch) => cards[`persona:${ch.name}`] || { key: `persona:${ch.name}`, role: "persona", name: ch.name, phase: "idle" }),
   ];
   return (
     <section className="desk" aria-label="Agents at work">
       {boxes.map((c) => {
         const r = ROLES[c.role];
-        const offline = c.role === "persona" ? count("persona") === 0 : count(c.role) === 0;
-        const n = c.role === "persona" ? 0 : count(c.role);
+        const n = count(c.role);
+        const offline = n === 0;
         return (
           <article key={c.key} className={`desk-card ${c.phase} ${offline ? "offline" : ""}`} style={{ "--agent": r.bg }}>
             <header>

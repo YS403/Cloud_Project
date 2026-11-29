@@ -31,7 +31,6 @@ import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
-from . import cast
 from . import common as c
 from . import metrics
 from . import store
@@ -45,8 +44,7 @@ EDIT_TIMEOUT = float(os.getenv("EDIT_TIMEOUT", "60"))
 ROUND_PAUSE = float(os.getenv("ROUND_PAUSE", "2"))
 MAX_PARALLEL = int(os.getenv("MAX_PARALLEL_ROUNDS", "8"))
 CAST_EVERY = int(os.getenv("CAST_EVERY", "2"))    # look for new characters every N passages
-MAX_CAST = int(os.getenv("MAX_CAST", "5"))        # at most N persona agents per story (CPU)
-PERSONA_VOTES = os.getenv("PERSONA_VOTES", "1") == "1"  # characters judge passages about themselves
+MAX_CAST = int(os.getenv("MAX_CAST", "5"))        # at most N characters in a story's cast
 LEASE_MS = int(os.getenv("LEASE_MS", "15000"))  # a dead orchestrator's stories move after this long
 
 ME = f"orch-{c.NODE}-{uuid.uuid4().hex[:4]}"   # unique even with two orchestrators on one node
@@ -125,19 +123,6 @@ def live_agents(r):
     return agents
 
 
-def own_pods(r):
-    """Characters that have their OWN live agent pod right now (phase 2), as character ids."""
-    return {str(a["character_id"]) for a in live_agents(r) if a.get("character_id") and not a.get("stopping")}
-
-
-def persona_queue(r, character):
-    """Where a character's job goes: its own pod's queue if that pod is alive, otherwise the shared
-    persona pool (Compose; or a pod that is still starting or has crashed). The story never waits."""
-    if str(character.get("id")) in own_pods(r):
-        return c.persona_jobs(character["id"])
-    return c.jobs("persona")
-
-
 def choose_writer(version, recent, recent_roles, alive):
     """Who should write next? Simple, explainable rules, then a fallback to who is alive."""
     has_speech = any('"' in t or "“" in t for t in recent[-2:])
@@ -203,12 +188,6 @@ def send_votes(r, base, pid, p, voters, ctx, alive):
         r.xadd(c.jobs(role), {**base, "kind": "vote", "proposal_id": pid, "text": p["text"], "weight": weight},
                maxlen=5000, approximate=True)
         sent += 1
-    # the character this passage is mostly about judges it too: "would I really do this?"
-    about = cast.mentioned(ctx["cast"], [p["text"]])[:1] if "persona" in alive and PERSONA_VOTES else []
-    for ch in about:
-        r.xadd(persona_queue(r, ch), {**base, "kind": "vote", "proposal_id": pid, "text": p["text"], "weight": 1,
-                                      "character": json.dumps(ch, default=str)}, maxlen=5000, approximate=True)
-        sent += 1
     return sent
 
 
@@ -216,7 +195,7 @@ def gather(r, story_id, rid, base, writer, voters, ctx, alive, steer, ready=None
     """Read the round's reply stream ONCE for both proposals and votes. A proposal that passes the
     guardrail is sent to its voters straight away. Stops when every proposal has arrived (or
     PROPOSAL_TIMEOUT) AND every vote asked for has arrived (or VOTE_TIMEOUT after the last request).
-    `ready`: proposals that already exist (a persona scene) - they are only voted on.
+    `ready`: proposals that already exist - they are only voted on.
     Returns (proposals seen, valid proposals, guardrail drops, votes)."""
     valid, dropped, votes = [], [], []
     seen, asked, vote_deadline = 0, 0, 0.0
@@ -285,31 +264,14 @@ def run_round(r, db, story_id):
     reply_to = f"round:{rid}:replies"
     base = {"story_id": story_id, "round": rid, "base_version": v, "reply_to": reply_to, "context": json.dumps(ctx)}
 
-    # a dialogue round with two cast members on stage: their PERSONA agents speak for themselves
-    # (dialogue rounds, and every 3rd passage of an un-steered story, when two characters are on stage)
-    scene_turn = writer == "dialogue" or (writer == "plot" and not (idea and idea[2]) and v % 3 == 2)
-    speakers = cast.mentioned(ctx["cast"], ctx["recent"][-3:])[:2] if scene_turn and "persona" in alive else []
-    if len(speakers) == 2:
-        writer, why = "persona", f"a scene between {speakers[0]['name']} and {speakers[1]['name']}, played by their persona agents"
-
     # 1. proposals - and 2. consensus, PIPELINED: each proposal goes to its voters the moment it
     # arrives, so the critic is already judging proposal 1 while proposal 2 is still being written
     # (before: wait for BOTH proposals, then vote - the round took write + write-wait + vote).
     voters = choose_voters(writer, alive)
-    if writer == "persona":
-        c.log(r, story_id, f"round {rid}: {why} on v{v}")
-        ready = run_scene(r, story_id, rid, base, speakers)
-        if not ready:  # the personas couldn't play the scene: don't stall, let a writer do it
-            writer = "dialogue" if "dialogue" in alive else "plot"
-            voters = choose_voters(writer, alive)
-            c.log(r, story_id, f"round {rid}: the persona scene didn't work out - {writer} writes instead")
-            for _ in range(N_PROPOSALS):
-                r.xadd(c.jobs(writer), {**base, "kind": "write"}, maxlen=5000, approximate=True)
-            ready = None
-    else:
-        job = {**base, "kind": "write", **({"idea": idea[1], "steer": int(bool(idea[2]))} if idea else {})}
-        for _ in range(N_PROPOSALS):
-            r.xadd(c.jobs(writer), job, maxlen=5000, approximate=True)
+    ready = None
+    job = {**base, "kind": "write", **({"idea": idea[1], "steer": int(bool(idea[2]))} if idea else {})}
+    for _ in range(N_PROPOSALS):
+        r.xadd(c.jobs(writer), job, maxlen=5000, approximate=True)
         c.log(r, story_id, f"round {rid}: {writer} writes ({why}), {N_PROPOSALS} proposals on v{v}"
                            + ((f", STEERED by a reader: \"{idea[1]}\"" if idea[2] else f", using reader idea \"{idea[1]}\"") if idea else ""))
         ready = None
@@ -358,7 +320,7 @@ def run_round(r, db, story_id):
 
     # 3. refine: the editor polishes the winner; if no editor answers, commit it as it is
     text, edited_by = best["text"], None
-    if "editor" in alive and writer != "persona":  # editing persona scenes broke their quotes
+    if "editor" in alive:
         r.xadd(c.jobs("editor"), {**base, "kind": "edit", "text": text}, maxlen=5000, approximate=True)
         edits = collect(r, reply_to, "edit", 1, EDIT_TIMEOUT)
         if edits and edits[0][1].get("accepted") == "1":
@@ -381,6 +343,10 @@ def run_round(r, db, story_id):
     except Exception as e:  # history is nice to have; it must never break a round
         print(f"[story {story_id}] could not record proposals: {e!r}", flush=True)
     if nv is None:
+        now = store.status(db, story_id)
+        if now and now[0] != "running":  # a reader paused or finished it while the agents worked
+            c.log(r, story_id, f"round {rid}: not saved - the story was {now[0]} while the agents worked")
+            return writer, "stopped"
         c.log(r, story_id, f"round {rid}: REJECTED - story moved past v{v} while agents worked")
         return writer, "conflict"  # optimistic concurrency at work: another commit got there first
     # 5. tell everyone (after the commit succeeded, never before)
@@ -396,34 +362,8 @@ def run_round(r, db, story_id):
     return writer, "committed"
 
 
-def run_scene(r, story_id, rid, base, speakers):
-    """A short scene played by two PERSONA agents, taking turns: A, B, A. Each sees only its own
-    character sheet and the scene so far, so each speaks for itself. Returns one proposal."""
-    a, b = speakers
-    scene, turns, authors, sent = [], [], [], 0
-    for speaker, other in ((a, b), (b, a), (a, b)):
-        r.xadd(persona_queue(r, speaker), {**base, "kind": "line", "character": json.dumps(speaker, default=str),
-                                   "others": other["name"], "scene": json.dumps(scene)}, maxlen=5000, approximate=True)
-        sent += 1
-        got = collect(r, base["reply_to"], "line", sent, PROPOSAL_TIMEOUT)
-        if len(got) < sent:
-            break  # a persona didn't answer: keep the scene so far
-        line = got[-1][1]
-        if line.get("speech") == "0" or line.get("character") != speaker["name"]:
-            c.log(r, story_id, f"round {rid}: guardrail dropped {speaker['name']}'s line (narration, not speech)")
-            continue  # the other character carries on
-        scene.append((speaker["name"], line["line"]))
-        turns.append((speaker["name"], line["line"], line.get("action", "")))
-        authors.append(line["author"])
-    if len(turns) < 2:
-        return []
-    text = cast.compose_scene(turns)
-    return [(f"scene-{rid}", {"text": text, "author": f"persona:{a['name']}+{b['name']}", "role": "persona",
-                              "model": got[-1][1].get("model"), "node": got[-1][1].get("node")})]
-
-
 def request_cast(r, db, story_id, version):
-    """Ask the character agent to find new characters; each becomes a persona agent. Background."""
+    """Ask the character agent to find new characters for the cast (their character sheets). Background."""
     if not r.set(f"story:{story_id}:cast_pending", version, nx=True, ex=300):
         return
     _, ctx = store.context(db, story_id)
@@ -444,7 +384,7 @@ def publish_cast(r, db, sid):
 
 
 def handle_cast(r, db, m):
-    """The character agent found new characters: each one becomes a persona agent."""
+    """The character agent found new characters: each gets a character sheet in the cast."""
     sid = int(m["story_id"])
     r.delete(f"story:{sid}:cast_pending")
     found = json.loads(m["characters"])
@@ -452,16 +392,19 @@ def handle_cast(r, db, m):
     added = store.add_characters(db, sid, found[:room], created_by=m["author"]) if room else []
     if added:
         publish_cast(r, db, sid)
-        c.log(r, sid, f"cast: {m['author']} created persona agents for {', '.join(added)}")
+        c.log(r, sid, f"cast: {m['author']} added {', '.join(added)} to the cast")
         say(r, db, sid, m["author"], "character",
-            f"I've created {'a persona agent' if len(added) == 1 else 'persona agents'} for {', '.join(added)}. "
-            "From now on they speak for themselves.")
+            f"I've added {', '.join(added)} to the cast. Their character sheets keep them consistent from now on.")
 
 
 def handle_chat(r, db, m):
     """The host agent's reading of a reader's message - now ACT on it."""
     sid, reading = int(m["story_id"]), json.loads(m["reading"])
     intent, name, traits = reading["intent"], reading["character"], reading["traits"]
+    if intent in ("suggestion", "other") and r.exists(awaiting_key(sid)):
+        # the Host just asked "what happens next?": a plain answer ("the lights go out") is a steer
+        # (the reader's OWN words, never the model's paraphrase: it wrote "Respond to the reader's message")
+        intent, reading["direction"] = "steer", re.sub(r"^(next|then|now|after that)[,:]?\s*", "", m["text"], flags=re.I).strip()
     if m.get("message_id") and not store.claim_chat(db, int(m["message_id"]), intent or "other"):
         return  # already answered (a duplicate after a re-queue): act on each message only ONCE
     if intent == "character_trait" and name and traits:
@@ -469,7 +412,7 @@ def handle_chat(r, db, m):
         match = next((ch["name"] for ch in store.cast(db, sid)
                       if ch["name"].lower() == name.lower() or ch["name"].split()[0].lower() == name.lower()), name)
         final, created = store.lock_traits(db, sid, match, traits)
-        # "Sam has a mum named Nani": Nani is a new character too - give her a persona agent
+        # "Sam has a mum named Nani": Nani is a new character too - add her to the cast
         newcomers = []
         for other in re.findall(r"\b(?:named|called)\s+([A-Za-z][\w'-]{1,30})", m["text"]):
             other = other.capitalize()
@@ -481,7 +424,7 @@ def handle_chat(r, db, m):
         facts = ", ".join(f"{t['key'].replace('_', ' ')} = {t['value']}" for t in traits)
         reply = (f"Got it - {final}: {facts}. Locked 🔒, so every agent must keep it."
                  + (f" ({final} is new, so I've added them to the cast.)" if created else "")
-                 + (f" I've also created a persona agent for {', '.join(newcomers)}." if newcomers else ""))
+                 + (f" I've also added {', '.join(newcomers)} to the cast." if newcomers else ""))
         c.log(r, sid, f"chat: a reader locked {final}: {facts}")
     elif intent in ("steer", "suggestion") and (reading["direction"] or m["text"]):
         idea = store.add_idea(db, sid, reading["direction"] or m["text"], steer=intent == "steer")
@@ -554,6 +497,57 @@ def replies_loop(r, db):
             time.sleep(2)
 
 
+def awaiting_key(story_id):
+    return f"story:{story_id}:awaiting"  # set = the story waits for a reader to say what happens next
+
+
+def watching(r, story_id):
+    """How many readers have the story open right now (the API refreshes this every few seconds)."""
+    return r.zcount(f"story:{story_id}:viewers", time.time() - 20, "+inf")
+
+
+def ask_readers(r, db, story_id):
+    """After each passage the story WAITS for its readers: the HOST asks what should happen next,
+    and the next round starts only when a reader steers (or presses "Let the agents decide").
+    The wait costs nothing - the scheduler just skips the story (see waiting()). Nobody reading
+    an open-ended story = pause it instead (no endless writing to an empty room)."""
+    row = store.status(db, story_id)
+    if not row or row[0] != "running" or (row[2] is not None and row[1] >= row[2]):
+        return
+    v, unlimited = row[1], row[2] is None
+    if not watching(r, story_id):
+        if unlimited and store.set_status(db, story_id, "paused"):
+            r.publish(c.updates(story_id), json.dumps({"type": "status", "story_id": story_id, "status": "paused"}))
+            c.log(r, story_id, f"paused after passage {v}: nobody is reading")
+        return
+    idea = store.top_idea(db, story_id)
+    if idea and idea[2]:
+        return  # a reader already steered while this passage was being written: go straight on
+    r.set(awaiting_key(story_id), v)
+    say(r, db, story_id, "Host", "host",
+        f"Passage {v} is done. What should happen next? Tell me (for example \"the lights go out\"), "
+        "or press \"Let the agents decide\".", intent="prompt")
+    r.publish(c.updates(story_id), json.dumps({"type": "awaiting", "version": v}))
+    c.log(r, story_id, f"waiting for the readers after passage {v}")
+
+
+def waiting(r, db, story_id):
+    """Is this story waiting for its readers? Releases it as soon as a reader has steered."""
+    if not r.exists(awaiting_key(story_id)):
+        return False
+    idea = store.top_idea(db, story_id)
+    if idea and idea[2]:
+        stop_waiting(r, story_id, "a reader steered")
+        return False
+    return True
+
+
+def stop_waiting(r, story_id, why):
+    if r.delete(awaiting_key(story_id)):
+        r.publish(c.updates(story_id), json.dumps({"type": "awaiting", "version": 0}))
+        c.log(r, story_id, f"carrying on: {why}")
+
+
 def story_loop(r, db, story_id, active):
     started = time.time()
     try:
@@ -561,6 +555,8 @@ def story_loop(r, db, story_id, active):
         if result != "no_writers":  # waiting rounds aren't real rounds
             metrics.ROUNDS.labels(writer or "none", result).inc()
             metrics.ROUND_SECONDS.labels(result).observe(time.time() - started)
+        if result == "committed":
+            ask_readers(r, db, story_id)
         time.sleep(ROUND_PAUSE)
     except Exception as e:
         print(f"[story {story_id}] round failed: {e!r}", flush=True)
@@ -576,10 +572,10 @@ def main():
     db = store.pool()
     metrics.watch_system(r, db)  # queue backlogs, live agents, stories: read at each scrape
     # start every series at 0 (see agent.py: otherwise the first round of each kind is invisible)
-    results = ("committed", "conflict", "no_proposals", "guardrail", "no_voters", "no_votes")
+    results = ("committed", "conflict", "stopped", "no_proposals", "guardrail", "no_voters", "no_votes")
     for result in results:
         metrics.ROUND_SECONDS.labels(result)
-    for writer in ("plot", "character", "dialogue", "persona"):
+    for writer in ("plot", "character", "dialogue"):
         metrics.GUARDRAIL.labels(writer)
         for result in results:
             metrics.ROUNDS.labels(writer, result)
@@ -632,7 +628,7 @@ def main():
                             owned.add(sid)
                         print(f"[story {sid}] lease taken by {ME}", flush=True)
                 for sid in mine:
-                    if sid not in active:
+                    if sid not in active and not waiting(r, db, sid):
                         active.add(sid)
                         workers.submit(story_loop, r, db, sid, active)
             except Exception as e:

@@ -60,7 +60,7 @@ if $K -n $NS get statefulset postgres >/dev/null 2>&1; then
     HAS=$($K -n $NS exec pg-1 -c postgres -- psql -U postgres -d storycloud -tAc "SELECT to_regclass('public.stories')" 2>/dev/null || true)
     if [ -z "$HAS" ]; then
       # stop the writers first, so nothing is written to the old database after the copy
-      $K -n $NS scale deployment orchestrator persona-controller --replicas=0 2>/dev/null || true
+      $K -n $NS scale deployment orchestrator --replicas=0 2>/dev/null || true
       echo "== copying the data from the old PostgreSQL into the cluster (pg_dump | psql)"
       $K -n $NS delete pod pg-copy --ignore-not-found
       $K -n $NS run pg-copy --rm -i --restart=Never --image=postgres:17-alpine --env="PGPASSWORD=$PG_PASS" \
@@ -81,6 +81,14 @@ $K apply -f k8s/12-migrate-job.yaml
 # so remove the old single Deployment, its shared disk and its download Job by hand (no-ops later).
 $K -n $NS delete deployment ollama --ignore-not-found
 $K -n $NS delete pvc ollama-models --ignore-not-found
+
+# Persona agents were removed: take down their pool, controller, autoscaler and namespace (no-ops later)
+$K -n $NS delete deployment persona-agent persona-controller --ignore-not-found
+$K -n $NS delete scaledobject persona-agent --ignore-not-found 2>/dev/null || true
+$K -n $NS delete serviceaccount persona-controller --ignore-not-found
+$K -n $NS delete role persona-controller --ignore-not-found 2>/dev/null || true
+$K -n $NS delete rolebinding persona-controller --ignore-not-found 2>/dev/null || true
+$K delete namespace storycloud-personas --ignore-not-found --wait=false
 
 # the app tier (step 6b), autoscaling (45) and monitoring (50) - applied when their files exist
 for f in k8s/2*.yaml k8s/3*.yaml k8s/4*.yaml k8s/5*.yaml; do [ -f "$f" ] && $K apply -f "$f"; done

@@ -1,32 +1,34 @@
 #!/usr/bin/env bash
-# Prove the persona-controller can do exactly what it needs and nothing more.
+# Prove that every StoryCloud account can do exactly what it needs and nothing more.
 # "kubectl auth can-i --as=<account>" asks the API server's own RBAC check, without running any pod.
 #   bash k8s/check-rbac.sh        (inside Ubuntu, or on an Azure node)
 k() { /snap/bin/microk8s kubectl "$@"; }
-SA=system:serviceaccount:storycloud:persona-controller
 pass=0; fail=0
-check() {  # check <expected yes|no> <verb> <resource> <namespace> <why>
-  got=$(k auth can-i "$2" "$3" -n "$4" --as="$SA" 2>/dev/null)
-  if [ "$got" = "$1" ]; then mark="OK  "; pass=$((pass+1)); else mark="FAIL"; fail=$((fail+1)); fi
-  printf "%s %-4s %-7s %-20s in %-20s (%s)\n" "$mark" "$got" "$2" "$3" "$4" "$5"
+check() {  # check <account> <expected yes|no> <verb> <resource> <namespace> <why>
+  got=$(k auth can-i "$3" "$4" -n "$5" --as="$1" 2>/dev/null)
+  if [ "$got" = "$2" ]; then mark="OK  "; pass=$((pass+1)); else mark="FAIL"; fail=$((fail+1)); fi
+  printf "%s %-4s %-7s %-14s in %-11s (%s)\n" "$mark" "$got" "$3" "$4" "$5" "$6"
 }
-echo "== what the persona-controller may do"
-check yes create deployments        storycloud-personas "start a character's agent"
-check yes delete deployments        storycloud-personas "remove it when the story ends"
-check yes patch  deployments/scale  storycloud-personas "scale to zero on pause"
-check yes list   pods               storycloud-personas "see which pod plays whom"
-echo "== what it must NOT be able to do"
-check no  delete pods               storycloud-personas "pods are only touched via their Deployment"
-check no  delete deployments        storycloud          "the core app (api, orchestrator, agents)"
-check no  delete statefulsets       storycloud          "PostgreSQL and Redis"
-check no  get    secrets            storycloud          "the database password"
-check no  get    secrets            storycloud-personas "no secrets anywhere"
-check no  create deployments        default             "any other namespace"
-check no  create roles              storycloud-personas "giving itself more power"
-check no  create rolebindings       storycloud-personas "giving itself more power"
-echo "== persona pods' own account (default in storycloud-personas)"
-got=$(k auth can-i list pods -n storycloud-personas --as=system:serviceaccount:storycloud-personas:default 2>/dev/null)
-[ "$got" = no ] && { echo "OK   no   (persona pods can't use the API; they don't even get a token)"; pass=$((pass+1)); } \
-                || { echo "FAIL $got persona pods can use the API"; fail=$((fail+1)); }
-echo "== $pass passed, $fail failed"
+APP=system:serviceaccount:storycloud:default        # api, web, orchestrator, agents, redis
+PROM=system:serviceaccount:storycloud:prometheus    # monitoring: finds pods to scrape
+
+echo "== app pods (they talk to PostgreSQL and Redis, never to the Kubernetes API)"
+check $APP no  get    secrets      storycloud "the database password"
+check $APP no  list   pods         storycloud "no view of the cluster"
+check $APP no  delete deployments  storycloud "can't remove the app"
+check $APP no  delete pods         storycloud "can't kill other pods"
+check $APP no  create deployments  storycloud "can't start anything"
+check $APP no  create rolebindings storycloud "can't give itself more power"
+check $APP no  get    secrets      kube-system "nothing outside its namespace"
+
+echo "== Prometheus (read-only discovery)"
+check $PROM yes list   pods        storycloud "find the pods to scrape"
+check $PROM yes list   nodes       ""         "container CPU/RAM per node"
+check $PROM no  get    secrets     storycloud "no secrets"
+check $PROM no  delete pods        storycloud "read-only"
+check $PROM no  create deployments storycloud "read-only"
+check $PROM no  create clusterrolebindings "" "can't give itself more power"
+
+echo
+echo "$pass passed, $fail failed"
 [ "$fail" = 0 ]

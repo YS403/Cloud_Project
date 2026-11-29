@@ -32,20 +32,12 @@ from . import llm
 from . import metrics
 
 ROLE = os.getenv("AGENT_ROLE", "plot")
-# Phase 2 personas: the persona-controller starts one pod per character with PERSONA_ID set. That
-# pod reads only its character's own queue. Without it, a persona agent is part of the shared pool
-# and plays whichever character each job names (Compose, or the fallback on Kubernetes).
-PERSONA_ID = os.getenv("PERSONA_ID", "") if ROLE == "persona" else ""
-PERSONA_NAME = os.getenv("PERSONA_NAME", "")
-ME = f"{ROLE}-{PERSONA_ID + '-' if PERSONA_ID else ''}{c.NODE}-{uuid.uuid4().hex[:4]}"
-STREAM = c.persona_jobs(PERSONA_ID) if PERSONA_ID else c.jobs(ROLE)
+ME = f"{ROLE}-{c.NODE}-{uuid.uuid4().hex[:4]}"
+STREAM = c.jobs(ROLE)
 CLAIM_IDLE_MS = int(os.getenv("CLAIM_IDLE_MS", "30000"))  # take over jobs a dead agent held this long
 
 state = {"id": ME, "role": ROLE, "node": c.NODE, "model": llm.label(), "status": "idle",
          "jobs": 0, "wins": 0, "last_ms": None, "tok_per_s": None}
-if PERSONA_ID:  # the orchestrator routes this character's jobs here while this heartbeat lives
-    state.update(character_id=PERSONA_ID, character=PERSONA_NAME, story_id=os.getenv("PERSONA_STORY", ""),
-                 pod=os.getenv("POD_NAME", ""))
 
 
 def heartbeat(r):
@@ -55,7 +47,7 @@ def heartbeat(r):
 
 def story_text(ctx):
     lines = [f"Premise: {ctx['premise']}"]
-    if ctx.get("cast"):  # the persona agents' character sheets (with readers' LOCKED facts)
+    if ctx.get("cast"):  # the cast's character sheets (with readers' LOCKED facts)
         lines.append("Characters:\n" + "\n".join("- " + cast.sheet_text(ch) for ch in ctx["cast"]))
     lines.append("Most recent passages:")
     lines += ctx["recent"] or ["(nothing yet - write the opening)"]
@@ -124,7 +116,7 @@ class Drafts:
         self.sent = time.time()
         self.r.publish(c.updates(self.job["story_id"]), json.dumps({
             "type": "draft", "kind": self.kind, "round": int(self.job["round"]), "agent": ME, "role": ROLE,
-            "model": llm.label(), "text": clean(text), "done": done, **persona_label(self.job)}))
+            "model": llm.label(), "text": clean(text), "done": done}))
 
 
 def do_write(r, job, ctx):
@@ -196,15 +188,8 @@ SCALE = ("Use the WHOLE scale, with one decimal: 3.0 = has a real problem (contr
 
 
 def do_vote(r, job, ctx):
-    if ROLE == "persona":  # a persona judges a passage about ITSELF: "would I really do this?"
-        ch = json.loads(job["character"])
-        system = (f"You ARE {ch['name']}, a character in a story. Your character sheet: {cast.sheet_text(ch)}\n"
-                  f"Judge the PROPOSED next passage: does it show {ch['name']} as you really are - your "
-                  f"personality, your goals, your locked facts? {SCALE} Reply in exactly this format:\n"
-                  "SCORE: <number 1.0-10.0>\nREASON: <one short sentence, in your own voice>")
-    else:
-        system = (TEAM.format(name=ROLE.capitalize()) + f"Judge the PROPOSED next passage for {FOCUS[ROLE]}. "
-                  f"{SCALE} Reply in exactly this format:\nSCORE: <number 1.0-10.0>\nREASON: <one short sentence>")
+    system = (TEAM.format(name=ROLE.capitalize()) + f"Judge the PROPOSED next passage for {FOCUS[ROLE]}. "
+              f"{SCALE} Reply in exactly this format:\nSCORE: <number 1.0-10.0>\nREASON: <one short sentence>")
     prompt = story_text(ctx) + f"\nPROPOSED next passage: {job['text']}\n"
     reply = llm.generate(system, prompt, lambda: f"SCORE: {random.randint(3, 9)}\nREASON: (mock score)",
                          max_tokens=60, temperature=0.2)  # judging: short and steady
@@ -212,22 +197,21 @@ def do_vote(r, job, ctx):
     score = min(10.0, max(1.0, float(m.group(1)))) if m else 5.0  # models don't always obey formats
     reason = re.search(r"REASON:\s*(.+)", reply, re.I)
     return {"type": "vote", "proposal_id": job["proposal_id"], "score": score, "weight": job.get("weight", "1"),
-            "reason": clean(reason.group(1) if reason else reply, 200), **persona_label(job)}
+            "reason": clean(reason.group(1) if reason else reply, 200)}
 
 
-def persona_label(job):
-    """Persona results carry the character's name, so the UI can show "PERSONA: Sam"."""
-    return {"character": json.loads(job["character"])["name"]} if ROLE == "persona" and job.get("character") else {}
-
-
-# ---- character agent: create the cast (one persona agent per character) ------------------
+# ---- character agent: create the cast (one character sheet per character) ---------------
 
 CAST_SYSTEM = (
     TEAM.format(name="Character") + "Write a short character sheet for EACH character you are given, using "
     "only what the story says about them (you may infer personality and goals from how they act). Each "
-    "sheet becomes that character's own persona agent. Keep each field short and specific. "
+    "sheet keeps that character consistent for every agent. Keep each field short and specific. "
     "Use exactly the names you are given - do not add anyone else."
 )
+
+
+TITLES = {"Mr", "Mrs", "Ms", "Miss", "Dr", "Doctor", "Professor", "Detective", "Inspector", "Officer", "Captain",
+          "Sergeant", "Sir", "Lady", "Lord", "Uncle", "Aunt", "Grandma", "Grandpa", "Father", "Mother", "Sister", "Brother"}
 
 
 def candidate_names(ctx, known):
@@ -244,9 +228,14 @@ def candidate_names(ctx, known):
     for name in dict.fromkeys(words):
         if name.lower() in known_l or name in COMMON_CAPS or name in NOT_NAMES or name.endswith(("ly", "ing")):
             continue
-        if re.search(rf"\b{name}\b\s+({PERSON_VERBS})\b", text) \
-                or re.search(rf"\b{name},\s+(a|an)\s+\w+", text) \
-                or re.search(rf"\b(named|called|his|her)\s+(\w+\s)?{name}\b", text) or text.count(name) >= 3:
+        # "the Museum" / "Blackwood Museum" is a place or thing, not a person ("Professor Eldridge" is)
+        thing = re.search(rf"\b(the|The|a|an|A|An)\s+{name}\b", text) or any(
+            prev not in TITLES for prev in re.findall(rf"\b([A-Z][a-z]+)\s+{name}\b", text))
+        introduced = re.search(rf"\b{name},\s+(a|an)\s+\w+", text) and not thing   # "Lina, a detective"
+        often = text.count(name) >= 3 and not thing
+        acts = re.search(rf"\b{name}\b\s+({PERSON_VERBS})\b", text) and not thing          # "Tom said"
+        related = re.search(rf"\b(named|called|his|her)\s+(\w+,?\s)?{name}\b", text)      # "his dad, Mark"
+        if acts or related or introduced or often:
             names.append(name)  # it behaves like a person: speaks, acts, or is introduced as one
     return names[:3]
 
@@ -262,8 +251,13 @@ def do_cast(r, job, ctx):
     def mock():
         return json.dumps({"characters": [{"name": n, "description": "(mock) someone in the story", "personality": "curious",
                                            "voice": "plain", "goal": "find out the truth"} for n in names]})
-    schema = {**cast.CAST_SCHEMA, "properties": {"characters": {**cast.CAST_SCHEMA["properties"]["characters"],
-                                                                "maxItems": len(names)}}}
+    # constrained decoding: one sheet per wanted name, and ONLY those names. Without the enum the
+    # 1B model wrote a sheet for a character it already knew (Omar) instead of the new one (Lina),
+    # the guardrail below rightly dropped it, and the new character never joined the cast.
+    items = cast.CAST_SCHEMA["properties"]["characters"]["items"]
+    items = {**items, "properties": {**items["properties"], "name": {"type": "string", "enum": names}}}
+    schema = {**cast.CAST_SCHEMA, "properties": {"characters": {"type": "array", "minItems": len(names),
+                                                                "maxItems": len(names), "items": items}}}
     reply = llm.generate(CAST_SYSTEM, prompt, mock, max_tokens=500, temperature=0.3, json_mode=schema)
     # guardrail: keep only the names we asked about (the model may still add or rename people)
     wanted = {n.lower(): n for n in names}
@@ -273,40 +267,6 @@ def do_cast(r, job, ctx):
         if key:
             found.append({**ch, "name": wanted.pop(key)})
     return {"type": "cast", "story_id": job["story_id"], "characters": json.dumps(found)}
-
-
-# ---- persona: speak as one character in a scene ------------------------------------------
-
-def do_line(r, job, ctx):
-    ch = json.loads(job["character"])
-    scene = json.loads(job["scene"])
-    other = job["others"].split("|")[0]
-    system = (f"You ARE {ch['name']}, a character in a story. Stay in character.\n"
-              f"Your character sheet: {cast.sheet_text(ch)}\n"
-              + (f"How you speak: {ch['voice']}\n" if ch.get("voice") else "")
-              + f"Say your NEXT line to {other}.\n"
-              "- line: ONLY the words you say out loud, as yourself ('I', 'we', 'you'). One or two short "
-              "sentences. No narration, no description, never your own name.\n"
-              "- action: what you do while saying it, a few words.\n"
-              'Example: {"line": "Dad, why is the box humming? Should we even open it?", "action": "stepping back"}\n'
-              "Never contradict your locked facts.")
-    prompt = (story_text(ctx) + f"\n\nIn this scene: you ({ch['name']}) and {other}.\n"
-              "The scene so far:\n" + ("\n".join(f'{who}: "{line}"' for who, line in scene) or "(you speak first)")
-              + f"\n\nYour next line, {ch['name']} (JSON):")
-    mock = lambda: json.dumps({"line": random.choice(["Where were you last night?", "I can't tell you that.",
-                                                      "You know exactly what this means."]), "action": "quietly"})
-    drafts = Drafts(r, job, "persona")
-    line, action = "", ""
-    for attempt in range(2):  # one retry if the model narrates instead of speaking
-        reply = llm.generate(system, prompt, mock, max_tokens=100, temperature=0.8 if attempt == 0 else 0.5,
-                             json_mode=cast.LINE_SCHEMA, on_text=lambda t: drafts(f"{ch['name']}: {t}"))
-        out = json.loads(reply)
-        line, action = clean(str(out.get("line", "")), 240), clean(str(out.get("action", "")), 80)
-        if cast.is_speech(line, ch["name"]):
-            break
-    drafts(f'{ch["name"]}: "{line}"', done=True)
-    return {"type": "line", "character": ch["name"], "line": line, "action": action,
-            "speech": int(cast.is_speech(line, ch["name"]))}
 
 
 # ---- host: understand what readers say in the chat ---------------------------------------
@@ -411,8 +371,8 @@ def likely_names(premise, passages, old):
 
 
 KINDS = {"write": do_write, "edit": do_edit, "vote": do_vote,
-         "cast": do_cast, "line": do_line, "chat": do_chat}
-STALE_CHECKED = {"write", "edit", "vote", "line"}  # cast and chat jobs are never stale
+         "cast": do_cast, "chat": do_chat}
+STALE_CHECKED = {"write", "edit", "vote"}  # cast and chat jobs are never stale
 
 
 def activity(r, job, kind, phase, **extra):
@@ -421,7 +381,7 @@ def activity(r, job, kind, phase, **extra):
     try:
         r.publish(c.updates(job["story_id"]), json.dumps({
             "type": "activity", "phase": phase, "agent": ME, "role": ROLE, "kind": kind,
-            "round": job.get("round"), "t": round(time.time(), 2), **persona_label(job), **extra}))
+            "round": job.get("round"), "t": round(time.time(), 2), **extra}))
     except Exception:
         pass  # watching is optional; the work itself must carry on
 
@@ -435,8 +395,6 @@ def outcome(kind, job, result):
     if kind == "cast":
         names = [ch["name"] for ch in json.loads(result["characters"])]
         return {"text": ("Found new characters: " + ", ".join(names)) if names else "No new characters this time."}
-    if kind == "line":
-        return {"text": f'"{result["line"]}"'}
     if kind == "chat":
         reading = json.loads(result["reading"])
         return {"text": f"Understood as: {reading['intent'].replace('_', ' ')}", "said": job["text"][:160]}
@@ -523,8 +481,7 @@ def main():
         for outcome in ("ok", "failed", "requeued", "stale"):
             metrics.JOBS.labels(ROLE, kind, outcome)
     metrics.serve()  # GET :9100/metrics for Prometheus
-    print(f"{ME} ready (model: {llm.label()}, queue: {stream}"
-          f"{', playing ' + PERSONA_NAME if PERSONA_NAME else ''})", flush=True)
+    print(f"{ME} ready (model: {llm.label()}, queue: {stream})", flush=True)
 
     # GRACEFUL SHUTDOWN. Kubernetes stops a pod with SIGTERM, then kills it 30 s later. A program
     # running as PID 1 in a container ignores SIGTERM unless it handles it, so an old pod kept
@@ -533,7 +490,7 @@ def main():
     stopping = threading.Event()
     def stop(*_):
         stopping.set()
-        state["stopping"] = True  # heartbeat says so: the orchestrator stops routing a character here
+        state["stopping"] = True  # heartbeat says so
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
 
@@ -562,33 +519,8 @@ def main():
             time.sleep(2)
     # stopping: leave the group cleanly. Jobs delivered to us but not started stay pending,
     # and another agent claims them (XAUTOCLAIM) - nothing is lost.
-    # A character's OWN pod is different: nobody else reads its queue, so it hands its unstarted
-    # jobs back to the shared persona pool (found in the phase 2 failover test).
-    if PERSONA_ID:
-        try:
-            hand_back(r, stream)
-        except redis.RedisError as e:
-            print(f"could not hand back jobs: {e!r}", flush=True)
     r.delete(f"agent:{ME}")  # vanish from the live team list at once, not 10 s later
     print(f"{ME}: shutdown requested - finished my current job, exiting", flush=True)
-
-
-def hand_back(r, stream):
-    """Move every job still waiting in this character's queue (delivered to us but not started,
-    or never delivered) to the shared persona queue, where the pool plays the character instead.
-    The job carries the character sheet, so any persona agent can do it."""
-    moved = 0
-    pending = r.xpending_range(stream, c.GROUP, "-", "+", 100, consumername=ME)
-    ids = [p["message_id"] for p in pending]
-    for _, msgs in r.xreadgroup(c.GROUP, ME, {stream: ">"}, count=100) or []:  # no block: just what's there
-        ids += [msg_id for msg_id, _ in msgs]
-    for msg_id in ids:
-        for _, job in r.xrange(stream, msg_id, msg_id):
-            r.xadd(c.jobs("persona"), job, maxlen=5000, approximate=True)
-            moved += 1
-        r.xack(stream, c.GROUP, msg_id)
-    if moved:
-        print(f"{ME}: handed {moved} unstarted job(s) back to the shared persona pool", flush=True)
 
 
 if __name__ == "__main__":

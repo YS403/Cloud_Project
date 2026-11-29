@@ -89,7 +89,7 @@ case "${1:-start}" in
   mock)   start mock ;;
   stop)   need_docker; say "stopping (data is kept)"; docker compose stop; echo -e "${G}stopped.${N} Start again with ./run.sh" ;;
   status) need_docker; docker compose ps --format 'table {{.Service}}\t{{.Status}}' ;;
-  logs)   need_docker; docker compose logs -f --tail 20 orchestrator plot-agent critic-agent host-agent persona-agent ;;
+  logs)   need_docker; docker compose logs -f --tail 20 orchestrator plot-agent critic-agent host-agent ;;
   reset)  need_docker
           read -rp "This DELETES every story and the downloaded model. Type yes to continue: " ok
           [ "$ok" = yes ] && docker compose down -v && echo -e "${G}all data deleted.${N}" || echo "cancelled" ;;

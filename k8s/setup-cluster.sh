@@ -5,7 +5,7 @@ set -e
 export PATH=$PATH:/snap/bin
 microk8s status --wait-ready >/dev/null
 # rbac: MicroK8s ships with RBAC OFF (--authorization-mode=AlwaysAllow = every pod may do anything).
-# Found by k8s/check-rbac.sh: without it the persona-controller could read the DB password.
+# Checked by k8s/check-rbac.sh: without it any pod could read the DB password.
 for addon in rbac dns hostpath-storage ingress metrics-server; do
   echo "== enabling $addon"
   microk8s enable "$addon" | tail -1
