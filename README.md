@@ -35,6 +35,7 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 | 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | [docs/steps/09-monitoring.md](docs/steps/09-monitoring.md) | done |
 | 10 | Load and failover tests (k6, `tools/failover_test.py`) | [docs/steps/10-load-and-failover-tests.md](docs/steps/10-load-and-failover-tests.md) | built, being run |
 | 11 | CI: GitHub Actions checks every push (lint, builds, Terraform, k8s YAML, end-to-end smoke test) | [docs/steps/11-ci-cd.md](docs/steps/11-ci-cd.md) | built |
+| 12 | Google Cloud runbook: back up and remove the old setup, deploy (`infra/gcp/deploy.sh`), throughput / concurrency / scaling / VM-down tests | [docs/steps/12-gcp-runbook.md](docs/steps/12-gcp-runbook.md) | scripts written; nothing run yet |
 
 ## Run
 

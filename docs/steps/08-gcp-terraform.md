@@ -108,6 +108,9 @@ Nothing yet. Earlier measurements were taken on Azure; see [08-azure-terraform.m
 
 ## Not done yet
 
+The full order of work (backup, deploy with `infra/gcp/deploy.sh`, every test) is in
+[step 12](12-gcp-runbook.md).
+
 - `terraform apply` on a real project, then check: 3 nodes Ready, the app at `http://<public_ip>/`,
   the load balancer dropping a stopped VM.
 - Step 7's HA build (CloudNativePG, KEDA, in-cluster monitoring) on these VMs.
