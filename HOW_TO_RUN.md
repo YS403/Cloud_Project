@@ -15,7 +15,10 @@ steer it by chatting. Everything runs in Docker containers on your own machine.
 | **Git** | To clone the repo: `git clone https://github.com/YS403/Cloud_Project.git` |
 
 No GPU is needed: the model (`gemma3:1b`, via Ollama) runs on the CPU. If your PC has an
-NVIDIA GPU, the start script finds it and uses it automatically (much faster).
+NVIDIA GPU, the start script finds it and **asks** whether to use it (much faster; about 1.7 GB of
+video memory). Press Enter (or `y`) for the GPU, `n` for the CPU. To decide without the question:
+`$env:GPU="1"` or `$env:GPU="0"` before `.\run.ps1` in PowerShell, or `GPU=1 ./run.sh` / `GPU=0 ./run.sh`.
+The answer is stored in your own `.env` (never committed), so nothing changes for anyone else.
 
 ## 2. Start it
 

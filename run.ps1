@@ -7,6 +7,9 @@
 #   .\run.ps1 logs       follow the agents' logs (Ctrl+C to leave)
 #   .\run.ps1 reset      stop and DELETE all data (stories, model download) - asks first
 #
+# With an NVIDIA GPU it ASKS whether to use it for the AI model. To decide without the question:
+#   $env:GPU="1"; .\run.ps1     (use the GPU)        $env:GPU="0"; .\run.ps1     (CPU only)
+#
 # If PowerShell refuses to run scripts, use:  powershell -ExecutionPolicy Bypass -File .\run.ps1
 # or just double-click start.bat.
 # Needs: Docker Desktop, about 6 GB free RAM, 5 GB disk.
@@ -37,15 +40,44 @@ function Make-Env {
     }
 }
 
-function Set-Mode($mode) {
-    $lines = Get-Content ".env"
-    if ($lines -match '^LLM_PROVIDER=') { $lines = $lines -replace '^LLM_PROVIDER=.*', "LLM_PROVIDER=$mode" }
-    else { $lines += "LLM_PROVIDER=$mode" }
+function Set-Var($name, $value) {  # set NAME=VALUE in .env (Compose reads .env, so plain `docker compose` sees it too)
+    $lines = @(Get-Content ".env")
+    if ($lines -match "^$name=") { $lines = $lines -replace "^$name=.*", "$name=$value" }
+    else { $lines += "$name=$value" }
     $lines | Set-Content -Path ".env" -Encoding ascii
+}
+
+function Set-Mode($mode) { Set-Var "LLM_PROVIDER" $mode }
+
+function Use-Gpu {  # add docker-compose.gpu.yml when this PC has an NVIDIA GPU AND its owner agrees
+    # $env:GPU="1": use it without asking; "0": never; unset: ask (no console, e.g. CI: use it)
+    Set-Var "COMPOSE_PATH_SEPARATOR" ":"   # the same .env works for run.sh (Git Bash) and run.ps1
+    $name = $null
+    if ($env:GPU -ne "0" -and (Get-Command nvidia-smi -ErrorAction SilentlyContinue)) {
+        try { $name = (& nvidia-smi --query-gpu=name --format=csv,noheader | Select-Object -First 1) } catch { $name = $null }
+    }
+    if ($name) {
+        $use = $true
+        if ($env:GPU -ne "1" -and -not [Console]::IsInputRedirected) {
+            $answer = Read-Host "NVIDIA GPU found ($name). Use it for the AI model? [Y/n]"
+            if ($answer -match '^\s*[nN]') { $use = $false }
+        }
+        if ($use) {
+            Say "NVIDIA GPU found ($name): the model runs on it"
+            Set-Var "COMPOSE_FILE" "docker-compose.yml:docker-compose.gpu.yml"
+        } else {
+            Say "GPU not used (your choice): the model runs on the CPU"
+            Set-Var "COMPOSE_FILE" "docker-compose.yml"
+        }
+    } else {
+        Say "no NVIDIA GPU (or GPU=0): the model runs on the CPU"
+        Set-Var "COMPOSE_FILE" "docker-compose.yml"
+    }
 }
 
 function Start-App($mode) {
     Need-Docker; Make-Env; Set-Mode $mode
+    if ($mode -eq "ollama") { Use-Gpu }
     if ($mode -eq "ollama") { Say "starting StoryCloud with the real AI model (first time: builds images + downloads ~0.8 GB, allow 5-15 min)" }
     else { Say "starting StoryCloud in MOCK mode (no real model: agents write placeholder text, but everything else is real)" }
     docker compose up -d --build --scale api=2

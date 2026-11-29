@@ -2,7 +2,7 @@
 # StoryCloud - run it on your own machine (macOS, Linux, or Git Bash on Windows).
 #
 #   ./run.sh            start everything and open the app      (same as: ./run.sh start)
-#   GPU=0 ./run.sh      start on the CPU even if this PC has an NVIDIA GPU
+#   (with an NVIDIA GPU it ASKS whether to use it; GPU=1 ./run.sh = yes, GPU=0 ./run.sh = no, without asking)
 #   ./run.sh mock       start with the FAKE model (fast, no 0.8 GB download, placeholder text)
 #   ./run.sh stop       stop everything (your stories are kept)
 #   ./run.sh status     show what is running
@@ -43,11 +43,23 @@ set_var() {  # set_var NAME VALUE in .env (Compose reads .env, so plain `docker 
 }
 set_mode() { set_var LLM_PROVIDER "$1"; }  # $1 = ollama | mock
 
-use_gpu() {  # add docker-compose.gpu.yml when this PC has a working NVIDIA GPU (turn off with: GPU=0 ./run.sh)
+use_gpu() {  # add docker-compose.gpu.yml when this PC has a working NVIDIA GPU AND its owner agrees
+  # GPU=1: use it without asking; GPU=0: never use it; unset: ask (no terminal, e.g. CI: use it)
   set_var COMPOSE_PATH_SEPARATOR ":"
-  if [ "${GPU:-auto}" != 0 ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
-    say "NVIDIA GPU found ($(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)): the model runs on it"
-    set_var COMPOSE_FILE "docker-compose.yml:docker-compose.gpu.yml"
+  if [ "${GPU:-ask}" != 0 ] && command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; then
+    name=$(nvidia-smi --query-gpu=name --format=csv,noheader | head -1)
+    answer=y
+    if [ "${GPU:-ask}" = ask ] && [ -t 0 ]; then
+      read -r -p "NVIDIA GPU found ($name). Use it for the AI model? [Y/n] " answer || answer=y
+    fi
+    case "$answer" in
+      [nN]*)
+        say "GPU not used (your choice): the model runs on the CPU"
+        set_var COMPOSE_FILE "docker-compose.yml" ;;
+      *)
+        say "NVIDIA GPU found ($name): the model runs on it"
+        set_var COMPOSE_FILE "docker-compose.yml:docker-compose.gpu.yml" ;;
+    esac
   else
     say "no NVIDIA GPU (or GPU=0): the model runs on the CPU"
     set_var COMPOSE_FILE "docker-compose.yml"
