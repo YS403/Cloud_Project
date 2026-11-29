@@ -1,7 +1,7 @@
 """Compare models on a STORY-SIZED prompt (premise + recent passages, like a real write job).
 Measures what a round actually waits for: reading the prompt + generating the passage.
   python tools/model_bench.py http://127.0.0.1:11500 llama3.2:1b gemma3:1b ...
-Run against a CPU-only Ollama limited to 2 cores to approximate one Azure B2s_v2 VM."""
+Run against a CPU-only Ollama limited to 2 cores to approximate one 2-vCPU cloud VM (Google Cloud e2-standard-2; the Azure B2s_v2 used before)."""
 import json
 import sys
 import urllib.request

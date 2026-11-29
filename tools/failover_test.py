@@ -12,7 +12,7 @@ were failing, and the API's database mode (read-write / read-only) over time.
   redis         delete the Redis pod (empty after) (expect: a short blip, then everything rebuilds itself)
   agent         delete every plot-agent pod       (expect: rounds wait, then continue)
 
-Azure: run it on node1 with --kubectl "microk8s kubectl" and --base http://localhost (the Ingress).
+Google Cloud: run it on node1 with --kubectl "sudo microk8s kubectl" and --base http://localhost (the Ingress).
 """
 import argparse
 import json

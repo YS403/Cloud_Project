@@ -3,7 +3,7 @@
 > Learning notes written with AI help (Claude). Use them to understand the work. **Do not paste
 > them into the report**: the report must be in your own words (module AI policy: amber).
 
-All demos live in one script, run inside Ubuntu (or later on an Azure node):
+All demos live in one script, run inside Ubuntu (or on a Google Cloud node, with sudo):
 
 ```bash
 wsl -d Ubuntu-24.04 --cd /mnt/c/path/to/StoryCloud -- bash k8s/demo.sh heal
@@ -60,7 +60,7 @@ tell the new pods about the old one. This only works because the agents are **st
 1. **Scaling the agents didn't make the AI faster.** In round 8 two critics voted at the same time,
    but each ran at ~5 tokens/s instead of ~7.5 when alone, because they share **one Ollama on one
    CPU**. More agent pods add parallel *callers*, not *compute*. The real bottleneck is the
-   model tier; it scales with more Ollama instances on more nodes (one per VM on Azure), or GPUs.
+   model tier; it scales with more Ollama instances on more nodes (one per VM on the cloud cluster), or GPUs.
    Lesson: find the bottleneck before you scale.
 2. **Work isn't split evenly.** Redis gives a job to whichever consumer asks first, not in
    turn (no round robin). The old pod got 3 of 5. Fine for throughput; to balance it you'd
@@ -171,7 +171,7 @@ touch other namespaces, give itself more power...).
 **RBAC switched off** (`--authorization-mode=AlwaysAllow`): every pod's account could read the
 database password or delete PostgreSQL. `microk8s enable rbac` switched the API server to
 `RBAC,Node`; all system pods, Lab 5's static site and StoryCloud kept working, and the checks
-went to **13 of 13**. `setup-cluster.sh` now enables `rbac` first, so the Azure VMs never run
+went to **13 of 13**. `setup-cluster.sh` now enables `rbac` first, so the cloud VMs never run
 without it.
 
 Lesson: **test security, don't assume it.** The YAML was right; the platform default wasn't.

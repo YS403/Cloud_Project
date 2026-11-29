@@ -1,12 +1,24 @@
-variable "subscription_id" {
-  description = "The Azure for Students subscription id (az account show --query id -o tsv)"
+variable "project_id" {
+  description = "Your Google Cloud project id (gcloud config get-value project)"
   type        = string
 }
 
-variable "location" {
-  description = "Azure region. Students may use only 5 regions; Denmark East is the one offering B2s_v2"
+variable "region" {
+  description = "Google Cloud region. europe-west2 = London"
   type        = string
-  default     = "denmarkeast"
+  default     = "europe-west2"
+}
+
+variable "zone" {
+  description = "Zone for the VMs"
+  type        = string
+  default     = "europe-west2-a"
+}
+
+variable "name_prefix" {
+  description = "Start of every resource name (kept different from any older StoryCloud resources in the same project)"
+  type        = string
+  default     = "storycloud-k8s"
 }
 
 variable "node_count" {
@@ -15,37 +27,22 @@ variable "node_count" {
   default     = 3
 }
 
-variable "vm_size" {
-  description = "2 vCPU, 8 GB, burstable. 3 of them = the subscription's 6 vCPU limit"
+variable "machine_type" {
+  description = "2 vCPU, 8 GB. 3 of them = 6 vCPUs, inside the free trial's limit"
   type        = string
-  default     = "Standard_B2s_v2"
+  default     = "e2-standard-2"
 }
 
-variable "os_disk_gb" {
+variable "disk_gb" {
   description = "Per VM: Ubuntu, MicroK8s, container images and the model (~1.3 GB)"
   type        = number
   default     = 64
 }
 
-variable "admin_username" {
-  type    = string
-  default = "azureuser"
-}
-
-variable "ssh_public_key_path" {
-  description = "Public half of the key made for these VMs (the private half never leaves this PC)"
+variable "image" {
+  description = "Boot image family: the newest Ubuntu 24.04 LTS at creation time"
   type        = string
-  default     = "~/.ssh/storycloud_azure_ed25519.pub"
-}
-
-variable "admin_cidr" {
-  description = "The only address allowed to SSH in: your public IP with /32 (curl https://api.ipify.org)"
-  type        = string
-}
-
-variable "vnet_cidr" {
-  type    = string
-  default = "10.0.0.0/16"
+  default     = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
 }
 
 variable "subnet_cidr" {
@@ -57,4 +54,16 @@ variable "microk8s_channel" {
   description = "Same version as the local cluster, so the same manifests behave the same"
   type        = string
   default     = "1.35/stable"
+}
+
+variable "team_members" {
+  description = "Google accounts that may start/stop and SSH into the VMs, e.g. [\"user:someone@gmail.com\"]"
+  type        = list(string)
+  default     = []
+}
+
+variable "team_roles" {
+  description = "Roles given to each team member (Editor + IAP-secured Tunnel User = manage the VMs and SSH through IAP)"
+  type        = list(string)
+  default     = ["roles/editor", "roles/iap.tunnelResourceAccessor"]
 }

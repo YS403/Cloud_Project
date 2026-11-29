@@ -15,8 +15,8 @@ longest outage, and the database mode it saw (read-write / read-only).
 ```bash
 # local MicroK8s (Git Bash on Windows); Ubuntu's IP from `hostname -I`
 python tools/failover_test.py postgres --base http://172.29.127.176
-# on Azure, from node1:
-python3 failover_test.py postgres --base http://localhost --kubectl "microk8s kubectl"
+# on Google Cloud, from node1 (gcloud compute ssh storycloud-k8s-node1 --tunnel-through-iap):
+python3 failover_test.py postgres --base http://localhost --kubectl "sudo microk8s kubectl"
 ```
 
 | Scenario | What it kills | What we expect (and must show) |
@@ -89,6 +89,6 @@ API copies would help (they are stateless: `k scale deploy/api --replicas=4`).
 
 ## Still to run
 
-- `failover_test.py` for all 5 scenarios on Azure (done locally, see above).
+- `failover_test.py` for all 5 scenarios on Google Cloud (done locally, see above).
 - k6 with PEAK 100 (and higher until something breaks: find the limit and name the bottleneck).
-- Pull the plug on one Azure VM during a story.
+- Pull the plug on one Google Cloud VM during a story (`gcloud compute instances stop storycloud-k8s-node2`).

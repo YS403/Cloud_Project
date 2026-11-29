@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 6c demos: show Kubernetes keeping StoryCloud healthy. Run INSIDE Ubuntu (WSL) or on an Azure node:
+# Step 6c demos: show Kubernetes keeping StoryCloud healthy. Run INSIDE Ubuntu (WSL) or on a Google Cloud node (with sudo):
 #   bash k8s/demo.sh heal      # delete a pod -> the Deployment replaces it (self-healing)
 #   bash k8s/demo.sh scale     # add critic pods -> they share the work (horizontal scaling)
 #   bash k8s/demo.sh votes     # how many vote jobs each critic pod took

@@ -1,79 +1,56 @@
 # The 3 VMs. Each one runs cloud-init.yaml on first boot: install MicroK8s, then
 # node 1 starts the cluster and nodes 2-3 join it (with the shared one-time token).
 
-resource "azurerm_network_interface" "node" {
-  count               = var.node_count
-  name                = "${local.name}-node${count.index + 1}-nic"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  tags                = local.tags
+resource "google_compute_instance" "node" {
+  count        = var.node_count
+  name         = "${local.name}-node${count.index + 1}"
+  machine_type = var.machine_type
+  zone         = var.zone
+  tags         = [local.tag]
+  labels       = local.labels
 
-  ip_configuration {
-    name                          = "internal"
-    subnet_id                     = azurerm_subnet.nodes.id
-    private_ip_address_allocation = "Static"
-    private_ip_address            = local.ips[count.index]
-  }
-}
-
-resource "azurerm_network_interface_backend_address_pool_association" "node" {
-  count                   = var.node_count
-  network_interface_id    = azurerm_network_interface.node[count.index].id
-  ip_configuration_name   = "internal"
-  backend_address_pool_id = azurerm_lb_backend_address_pool.nodes.id
-}
-
-resource "azurerm_network_interface_nat_rule_association" "ssh" {
-  network_interface_id  = azurerm_network_interface.node[0].id # node1 = jump host
-  ip_configuration_name = "internal"
-  nat_rule_id           = azurerm_lb_nat_rule.ssh.id
-}
-
-resource "azurerm_linux_virtual_machine" "node" {
-  count                 = var.node_count
-  name                  = "${local.name}-node${count.index + 1}"
-  computer_name         = "node${count.index + 1}"
-  location              = azurerm_resource_group.rg.location
-  resource_group_name   = azurerm_resource_group.rg.name
-  size                  = var.vm_size
-  admin_username        = var.admin_username
-  network_interface_ids = [azurerm_network_interface.node[count.index].id]
-  tags                  = local.tags
-
-  disable_password_authentication = true # SSH keys only
-  admin_ssh_key {
-    username   = var.admin_username
-    public_key = file(pathexpand(var.ssh_public_key_path))
+  boot_disk {
+    initialize_params {
+      image = var.image
+      size  = var.disk_gb
+      type  = "pd-balanced"
+    }
   }
 
-  os_disk {
-    caching              = "ReadWrite"
-    storage_account_type = "StandardSSD_LRS"
-    disk_size_gb         = var.os_disk_gb
+  network_interface {
+    subnetwork = google_compute_subnetwork.nodes.id
+    network_ip = local.ips[count.index]
+    # no access_config block = NO public IP: web comes in through the load balancer, SSH through
+    # IAP, and outbound traffic leaves through Cloud NAT
   }
 
-  source_image_reference {
-    publisher = "Canonical"
-    offer     = "ubuntu-24_04-lts"
-    sku       = "server"
-    version   = "latest"
+  # Ubuntu's Google Cloud images run cloud-init, which reads the "user-data" metadata key.
+  metadata = {
+    user-data = templatefile("${path.module}/cloud-init.yaml", {
+      first     = count.index == 0
+      leader_ip = local.ips[0]
+      token     = random_password.join_token.result
+      channel   = var.microk8s_channel
+    })
   }
 
-  custom_data = base64encode(templatefile("${path.module}/cloud-init.yaml", {
-    first      = count.index == 0
-    leader_ip  = local.ips[0]
-    token      = random_password.join_token.result
-    channel    = var.microk8s_channel
-    admin_user = var.admin_username
-  }))
+  service_account {
+    scopes = ["cloud-platform"] # what the VM may call is decided by IAM, not by scopes
+  }
 
-  # the image's "latest" changes over time: don't rebuild VMs just because Ubuntu published one
+  allow_stopping_for_update = true
+
+  # the VMs need the internet at first boot (snap install), so NAT must exist first
+  depends_on = [google_compute_router_nat.nat, google_compute_firewall.internal]
+
+  # the image family's newest image changes over time: don't rebuild VMs just because Ubuntu
+  # published one; and the join script only matters at first boot
   lifecycle {
-    ignore_changes = [source_image_reference, custom_data]
+    ignore_changes = [boot_disk[0].initialize_params[0].image, metadata["user-data"]]
   }
 }
 
-# No auto-shutdown schedule: Azure's shutdown feature (Microsoft.DevTestLab/schedules) is not
-# offered in denmarkeast. Stop the VMs by hand when not using them (deallocate = no compute cost):
-#   az vm deallocate --ids $(az vm list -g storycloud-rg --query "[].id" -o tsv)
-#   az vm start      --ids $(az vm list -g storycloud-rg --query "[].id" -o tsv)
+# No automatic shutdown: stop the VMs by hand when you are not using them (stopped = no CPU cost;
+# the disks, the static IP and Cloud NAT still cost a little):
+#   gcloud compute instances stop  storycloud-k8s-node1 storycloud-k8s-node2 storycloud-k8s-node3 --zone europe-west2-a
+#   gcloud compute instances start storycloud-k8s-node1 storycloud-k8s-node2 storycloud-k8s-node3 --zone europe-west2-a

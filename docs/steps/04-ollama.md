@@ -103,7 +103,7 @@ The lesson: concurrency bugs often appear only **under load**, which is why we l
 
 *Later: the default model is now `gemma3:1b` (0.8 GB) for every role (set in `.env` /
 `k8s/01-config.yaml`); the story bible was removed (decision #46) because stories are at most 5
-passages; Ollama runs one per node on Kubernetes ([step 8](08-azure-terraform.md)); an NVIDIA GPU
+passages; Ollama runs one per node on Kubernetes ([step 8](08-gcp-terraform.md)); an NVIDIA GPU
 is used automatically on Compose when present (`docker-compose.gpu.yml`).*
 - Docker's DNS spreads load randomly, not by how busy each Ollama copy is. Kubernetes Services
   are similar. A smarter router would pick the least-busy copy.

@@ -32,7 +32,7 @@ NAMESPACE = os.getenv("PERSONA_NAMESPACE", "storycloud-personas")
 MAX_PERSONAS = int(os.getenv("MAX_PERSONAS", "6"))   # the namespace quota allows 8 pods: room for a rollout
 EVERY = float(os.getenv("RECONCILE_EVERY", "10"))
 IMAGE = os.getenv("PERSONA_IMAGE", "storycloud:dev")
-PULL = os.getenv("PERSONA_PULL_POLICY", "Never")      # images are imported into the node (a registry on Azure)
+PULL = os.getenv("PERSONA_PULL_POLICY", "Never")      # images are imported into the node (a registry on the Google Cloud cluster)
 
 SA = "/var/run/secrets/kubernetes.io/serviceaccount"
 API = "https://kubernetes.default.svc"

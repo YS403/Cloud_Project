@@ -70,11 +70,11 @@ is slow under load.
 ## Weak points to discuss
 
 - The gateway itself is now a single point of failure. In Kubernetes the ingress controller runs
-  on every node (DaemonSet) behind the node IPs. On Azure you'd also add a load balancer or DNS
-  pointing at all nodes.
+  on every node (DaemonSet) behind the node IPs. On Google Cloud we also add a load balancer
+  over all nodes ([step 8](08-gcp-terraform.md)).
 - Round robin ignores how busy a copy is. With many long-lived WebSockets, `least_conn` spreads
   them more evenly.
-- There's no TLS yet (plain http). That's fine on localhost; on Azure, add a certificate at the
+- There's no TLS yet (plain http). That's fine on localhost; on Google Cloud, add a certificate at the
   gateway.
 
 ## Commands to try

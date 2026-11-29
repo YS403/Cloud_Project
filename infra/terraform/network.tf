@@ -1,146 +1,127 @@
-# Networking: a private network for the 3 VMs, a firewall, and ONE public entry point.
+# Networking: a private network for the 3 VMs, firewall rules, outbound NAT, and ONE public entry point.
 
-resource "azurerm_virtual_network" "vnet" {
-  name                = "${local.name}-vnet"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  address_space       = [var.vnet_cidr]
-  tags                = local.tags
+resource "google_compute_network" "vpc" {
+  name                    = "${local.name}-vpc"
+  auto_create_subnetworks = false # we make our own subnet with a fixed range
+  depends_on              = [google_project_service.compute]
 }
 
-resource "azurerm_subnet" "nodes" {
-  name                 = "nodes"
-  resource_group_name  = azurerm_resource_group.rg.name
-  virtual_network_name = azurerm_virtual_network.vnet.name
-  address_prefixes     = [var.subnet_cidr]
-  # new subnets have no default internet access any more: outbound goes through the load balancer
-  default_outbound_access_enabled = false
+resource "google_compute_subnetwork" "nodes" {
+  name                     = "${local.name}-nodes"
+  network                  = google_compute_network.vpc.id
+  region                   = var.region
+  ip_cidr_range            = var.subnet_cidr
+  private_ip_google_access = true # reach Google APIs without a public IP
 }
 
-# The firewall (Network Security Group), on the whole subnet. Azure's built-in rules already allow
-# traffic between the VMs (the cluster talks on many ports) and the load balancer's health probes,
-# and deny everything else coming in. We open just two doors:
-resource "azurerm_network_security_group" "nodes" {
-  name                = "${local.name}-nsg"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  tags                = local.tags
+# ---- firewall: Google Cloud blocks all incoming traffic by default; we open just three doors ----
 
-  security_rule {
-    name                       = "web-from-internet"
-    priority                   = 100
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_address_prefix      = "Internet"
-    source_port_range          = "*"
-    destination_address_prefix = "*"
-    destination_port_range     = "80"
-  }
-
-  security_rule {
-    name                       = "ssh-from-admin-only"
-    priority                   = 110
-    direction                  = "Inbound"
-    access                     = "Allow"
-    protocol                   = "Tcp"
-    source_address_prefix      = var.admin_cidr
-    source_port_range          = "*"
-    destination_address_prefix = "*"
-    destination_port_range     = "22"
+# 1. The VMs talk to each other freely (Kubernetes, MicroK8s' dqlite, the pod network, PostgreSQL
+#    replication, Redis ...), but only from inside the subnet.
+resource "google_compute_firewall" "internal" {
+  name          = "${local.name}-allow-internal"
+  network       = google_compute_network.vpc.name
+  source_ranges = [var.subnet_cidr]
+  target_tags   = [local.tag]
+  allow {
+    protocol = "all"
   }
 }
 
-resource "azurerm_subnet_network_security_group_association" "nodes" {
-  subnet_id                 = azurerm_subnet.nodes.id
-  network_security_group_id = azurerm_network_security_group.nodes.id
+# 2. Web on port 80 from anywhere. The load balancer is "passthrough" (it does not proxy), so
+#    packets reach the VMs with the visitor's own address; its health checks come from Google's
+#    ranges (35.191.0.0/16, 209.85.152.0/22, 209.85.204.0/22), which 0.0.0.0/0 already covers.
+resource "google_compute_firewall" "web" {
+  name          = "${local.name}-allow-web"
+  network       = google_compute_network.vpc.name
+  source_ranges = ["0.0.0.0/0"]
+  target_tags   = [local.tag]
+  allow {
+    protocol = "tcp"
+    ports    = ["80"]
+  }
+}
+
+# 3. SSH ONLY from Google's Identity-Aware Proxy range. Port 22 can't be reached from the internet;
+#    `gcloud compute ssh --tunnel-through-iap` checks your Google login and IAM role first.
+resource "google_compute_firewall" "ssh_iap" {
+  name          = "${local.name}-allow-iap-ssh"
+  network       = google_compute_network.vpc.name
+  source_ranges = ["35.235.240.0/20"]
+  target_tags   = [local.tag]
+  allow {
+    protocol = "tcp"
+    ports    = ["22"]
+  }
+}
+
+# ---- outbound: the VMs have no public IPs, so Cloud NAT gives them internet access --------------
+# (apt, snap, container images, the Ollama model). Nothing can connect IN through NAT.
+
+resource "google_compute_router" "router" {
+  name    = "${local.name}-router"
+  region  = var.region
+  network = google_compute_network.vpc.id
+}
+
+resource "google_compute_router_nat" "nat" {
+  name                               = "${local.name}-nat"
+  router                             = google_compute_router.router.name
+  region                             = var.region
+  nat_ip_allocate_option             = "AUTO_ONLY"
+  source_subnetwork_ip_ranges_to_nat = "ALL_SUBNETWORKS_ALL_IP_RANGES"
 }
 
 # ---- the load balancer: the cluster's one public address ---------------------------------------
-#   port 80            -> port 80 on ANY healthy VM (each runs an Ingress controller)
-#   port 22            -> SSH on VM 1 only (the jump host; reach VMs 2..N through it,
-#                         because many networks, e.g. the university's, block high ports)
-#   outbound           -> the VMs reach the internet (apt, snap, images) through the same IP
+#   port 80 -> port 80 on ANY healthy VM (each runs an Ingress controller on port 80)
 
-resource "azurerm_public_ip" "lb" {
-  name                = "${local.name}-ip"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  tags                = local.tags
+resource "google_compute_address" "lb" {
+  name   = "${local.name}-ip"
+  region = var.region # static: the address stays the same when the VMs stop and start
 }
 
-resource "azurerm_lb" "lb" {
-  name                = "${local.name}-lb"
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
-  sku                 = "Standard"
-  tags                = local.tags
-
-  frontend_ip_configuration {
-    name                 = "public"
-    public_ip_address_id = azurerm_public_ip.lb.id
+# The VMs as one backend group.
+resource "google_compute_instance_group" "nodes" {
+  name      = "${local.name}-nodes"
+  zone      = var.zone
+  instances = google_compute_instance.node[*].self_link
+  named_port {
+    name = "http"
+    port = 80
   }
-}
-
-resource "azurerm_lb_backend_address_pool" "nodes" {
-  name            = "nodes"
-  loadbalancer_id = azurerm_lb.lb.id
 }
 
 # A VM only gets web traffic while its Ingress answers on port 80: a dead VM drops out by itself.
-resource "azurerm_lb_probe" "http" {
-  name                = "ingress-http"
-  loadbalancer_id     = azurerm_lb.lb.id
-  protocol            = "Tcp"
-  port                = 80
-  interval_in_seconds = 5
-  number_of_probes    = 2
-}
-
-resource "azurerm_lb_rule" "http" {
-  name                           = "http"
-  loadbalancer_id                = azurerm_lb.lb.id
-  frontend_ip_configuration_name = "public"
-  protocol                       = "Tcp"
-  frontend_port                  = 80
-  backend_port                   = 80
-  backend_address_pool_ids       = [azurerm_lb_backend_address_pool.nodes.id]
-  probe_id                       = azurerm_lb_probe.http.id
-  disable_outbound_snat          = true # outbound is handled by the rule below
-  idle_timeout_in_minutes        = 30   # long-lived WebSockets (the live story page)
-}
-
-resource "azurerm_lb_outbound_rule" "internet" {
-  name                    = "outbound"
-  loadbalancer_id         = azurerm_lb.lb.id
-  protocol                = "All"
-  backend_address_pool_id = azurerm_lb_backend_address_pool.nodes.id
-
-  frontend_ip_configuration {
-    name = "public"
+resource "google_compute_region_health_check" "ingress" {
+  name                = "${local.name}-ingress"
+  region              = var.region
+  check_interval_sec  = 5
+  timeout_sec         = 5
+  healthy_threshold   = 2
+  unhealthy_threshold = 2
+  tcp_health_check {
+    port = 80
   }
 }
 
-resource "azurerm_lb_nat_rule" "ssh" {
-  name                           = "ssh-node1"
-  resource_group_name            = azurerm_resource_group.rg.name
-  loadbalancer_id                = azurerm_lb.lb.id
-  frontend_ip_configuration_name = "public"
-  protocol                       = "Tcp"
-  frontend_port                  = 22
-  backend_port                   = 22
+resource "google_compute_region_backend_service" "web" {
+  name                  = "${local.name}-web"
+  region                = var.region
+  protocol              = "TCP"
+  load_balancing_scheme = "EXTERNAL" # a regional external passthrough network load balancer
+  health_checks         = [google_compute_region_health_check.ingress.id]
+  backend {
+    group          = google_compute_instance_group.nodes.id
+    balancing_mode = "CONNECTION"
+  }
 }
 
-# The SSH rule used to be one per VM (ssh[0..2] on ports 50001-50003). "moved" tells Terraform the
-# old ssh[0] IS the new single rule, so it updates it in place instead of delete + recreate.
-moved {
-  from = azurerm_lb_nat_rule.ssh[0]
-  to   = azurerm_lb_nat_rule.ssh
-}
-
-moved {
-  from = azurerm_network_interface_nat_rule_association.ssh[0]
-  to   = azurerm_network_interface_nat_rule_association.ssh
+resource "google_compute_forwarding_rule" "http" {
+  name                  = "${local.name}-http"
+  region                = var.region
+  ip_address            = google_compute_address.lb.address
+  ip_protocol           = "TCP"
+  port_range            = "80"
+  load_balancing_scheme = "EXTERNAL"
+  backend_service       = google_compute_region_backend_service.web.id
 }

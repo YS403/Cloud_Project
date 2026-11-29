@@ -34,13 +34,13 @@ Then open the address it prints (Ubuntu's IP, e.g. `http://172.29.127.176`).
 - PostgreSQL -> a CloudNativePG cluster of 3 (`pg-rw` / `pg-r`); Redis -> a Deployment with no disk;
   orchestrator -> 2 copies with per-story leases; API 3 and web 2 copies; agents autoscaled by KEDA
   ([step 7](07-high-availability.md)).
-- Ollama -> a DaemonSet, one per node ([step 8](08-azure-terraform.md)).
+- Ollama -> a DaemonSet, one per node ([step 8](08-gcp-terraform.md)).
 - The archivist agent (and the story bible) was removed (decision #46).
 
 ## Concepts you saw for real
 
 **Images must be in the cluster.** Kubernetes doesn't use Docker's image store. One node: `docker save`
-then `microk8s ctr image import` (`load-images.sh`). Several nodes (Azure): push to a registry.
+then `microk8s ctr image import` (`load-images.sh`). Several nodes (Google Cloud): import on every node, or push to a registry ([step 8](08-gcp-terraform.md)).
 `imagePullPolicy: Never` = "use the local copy, don't try to download".
 
 **Self-healing.** Killed the Ollama pod: the Deployment made a new one at once; the model came back
@@ -68,7 +68,7 @@ shows which pod served you, and on 3 nodes it shows which VM each agent runs on.
    no new jobs, finish the current one, remove the heartbeat, exit. Unstarted jobs stay pending,
    and another agent claims them.
 
-## WSL gotchas (local only, not an issue on Azure)
+## WSL gotchas (local only, not an issue on the cloud VMs)
 
 - **`localhost` doesn't reach the Ingress**: WSL only forwards ports that a program listens on,
   and the Ingress uses network rules. Use Ubuntu's IP (`hostname -I`).

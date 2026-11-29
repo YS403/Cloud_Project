@@ -1,3 +1,6 @@
 # Copy to terraform.tfvars (git ignores it) and fill in YOUR values.
-subscription_id = "00000000-0000-0000-0000-000000000000"   # az account show --query id -o tsv
-admin_cidr      = "203.0.113.10/32"                         # your public IP: curl -s ifconfig.me
+project_id = "your-project-id"                  # gcloud config get-value project
+# region = "europe-west2"                       # London (the default)
+# zone   = "europe-west2-a"
+# Team members who may start/stop the VMs and SSH in (through IAP) with their own Google account:
+# team_members = ["user:teammate1@gmail.com", "user:teammate2@gmail.com"]

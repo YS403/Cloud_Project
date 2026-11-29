@@ -46,7 +46,7 @@ jobs:
         working-directory: web
         run: npm ci --no-audit --no-fund && npm run build
 
-      # Terraform: formatting + a validity check, without any Azure login (no backend, no state)
+      # Terraform: formatting + a validity check, without any Google Cloud login (no backend, no state)
       - uses: hashicorp/setup-terraform@v3
         with: { terraform_wrapper: false }
       - name: Terraform fmt + validate

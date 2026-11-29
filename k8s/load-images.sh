@@ -4,7 +4,7 @@
 #   bash k8s/load-images.sh
 #
 # Why: Kubernetes doesn't use Docker's image store. On ONE node we can import images directly;
-# on the 3-node Azure cluster every node needs them, so there we push to a REGISTRY instead.
+# on the 3-node Google Cloud cluster every node needs them (see docs/steps/08-gcp-terraform.md).
 set -e
 cd "$(dirname "$0")/.."
 WIN_TMP="$(cygpath -w "$TEMP")"                              # e.g. C:\Users\you\AppData\Local\Temp

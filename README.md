@@ -17,7 +17,8 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 - **Orchestrator**: runs story rounds (propose, critique, commit with a version check). It runs
   several copies, each holding per-story leases.
 - **Web app**: home screen and live story page (WebSocket), ideas and upvotes, nickname users.
-- **Deployment path**: Docker Compose locally, then MicroK8s locally, then 3 Azure VMs.
+- **Deployment path**: Docker Compose locally, then MicroK8s locally, then 3 Google Cloud VMs
+  (first built on Azure; moved to Google Cloud, see decision #47).
 
 ## Build steps
 
@@ -30,7 +31,7 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 | 5 | Agent team: writer choice, weighted voting, editor, guardrails, chat, persona agents | [docs/steps/05a-agent-team.md](docs/steps/05a-agent-team.md) | done |
 | 6 | Kubernetes (MicroK8s): app tier, self-healing, rolling updates, RBAC, persona-controller | [6b](docs/steps/06b-kubernetes-app.md), [6c](docs/steps/06c-kubernetes-demos.md) | done |
 | 7 | High availability: CloudNativePG (3 instances, synchronous), read-only fallback, disposable Redis, 2 orchestrators with leases, KEDA autoscaling, PDBs, spread over nodes | [docs/steps/07-high-availability.md](docs/steps/07-high-availability.md) | built; KEDA tested locally |
-| 8 | Azure with Terraform: 3 VMs, network, firewall, load balancer, cloud-init installs MicroK8s | [docs/steps/08-azure-terraform.md](docs/steps/08-azure-terraform.md) | done |
+| 8 | Google Cloud with Terraform: 3 VMs, VPC, firewall, Cloud NAT, load balancer, SSH through IAP, cloud-init installs MicroK8s | [docs/steps/08-gcp-terraform.md](docs/steps/08-gcp-terraform.md) (earlier Azure build: [08-azure](docs/steps/08-azure-terraform.md)) | Azure: done; Google Cloud: written, not yet applied |
 | 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | [docs/steps/09-monitoring.md](docs/steps/09-monitoring.md) | done |
 | 10 | Load and failover tests (k6, `tools/failover_test.py`) | [docs/steps/10-load-and-failover-tests.md](docs/steps/10-load-and-failover-tests.md) | built, being run |
 | 11 | CI: GitHub Actions checks every push (lint, builds, Terraform, k8s YAML, end-to-end smoke test) | [docs/steps/11-ci-cd.md](docs/steps/11-ci-cd.md) | built |

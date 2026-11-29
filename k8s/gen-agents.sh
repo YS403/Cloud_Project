@@ -42,7 +42,7 @@ spec:
       containers:
         - name: agent
           image: storycloud:dev
-          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on Azure)
+          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on the Google Cloud cluster)
           command: ["python", "-m", "app.agent"]
           envFrom:
             - configMapRef: { name: storycloud-config }

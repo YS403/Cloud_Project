@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-time cluster preparation (run inside Ubuntu/WSL, or on each Azure VM later):
+# One-time cluster preparation (run inside Ubuntu/WSL; on Google Cloud, cloud-init already does this):
 #   bash k8s/setup-cluster.sh
 set -e
 export PATH=$PATH:/snap/bin

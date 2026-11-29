@@ -3,7 +3,7 @@
 // snapshot), then hold a live WebSocket for a while like a real reader, then start again.
 //
 //   docker run --rm -i --network host -e BASE=http://127.0.0.1:8080 grafana/k6:0.54.0 run - < tools/load/readers.js
-//   (Azure: BASE=http://<public ip>; more readers: -e PEAK=300)
+//   (Google Cloud: BASE=http://<load balancer ip from "terraform output public_ip">; more readers: -e PEAK=300)
 //
 // The thresholds are the pass/fail lines: the run FAILS if p95 latency or the error rate is too high.
 import http from 'k6/http';

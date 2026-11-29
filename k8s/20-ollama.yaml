@@ -1,6 +1,6 @@
 # Ollama: the model server, its own tier. Agents reach it as http://ollama:11434 (the Service).
 #
-# A DaemonSet = ONE Ollama pod on EVERY node (3 on Azure, 1 locally). Why not a Deployment:
+# A DaemonSet = ONE Ollama pod on EVERY node (3 on Google Cloud, 1 locally). Why not a Deployment:
 #   - throughput: a model call is CPU-bound; one Ollama on one node's 2 CPUs was the bottleneck,
 #     so extra agents just queued at it. One per node = the model capacity grows with the nodes.
 #   - availability: before, the model lived on one node's disk, so losing that node froze every

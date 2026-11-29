@@ -41,7 +41,7 @@ spec:
       containers:
         - name: web
           image: storycloud-web:dev
-          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on Azure)
+          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on the Google Cloud cluster)
           lifecycle:
             preStop:
               sleep: { seconds: 5 }       # same race as the API: let the Ingress forget this pod first

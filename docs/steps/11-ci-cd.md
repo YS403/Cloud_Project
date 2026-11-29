@@ -21,7 +21,7 @@ a registry, deploy). Not built yet (see the plan below).
 | Python errors | `ruff --select E9,F63,F7,F82` | syntax errors, undefined names |
 | Every module imports | `python -c "import app.x"` | missing functions/packages that would crash a container at start |
 | Web build | `npm ci && npm run build` | bad imports, JSX errors |
-| Terraform | `fmt -check`, `init -backend=false`, `validate` | invalid infrastructure code (no Azure login needed) |
+| Terraform | `fmt -check`, `init -backend=false`, `validate` | invalid infrastructure code (no Google Cloud login needed) |
 | Kubernetes YAML | kubeconform | wrong fields or types in manifests (operator types like KEDA's are skipped) |
 | Shell scripts | ShellCheck (errors only) | broken bash in run.sh / deploy.sh / migrate.sh |
 
@@ -47,11 +47,11 @@ model (`--grafana ""`): all checks passed, story finished in 286 s, the host ans
 every winning passage had 2-4 votes. The Compose mock-mode run itself is first tested by GitHub on
 the first push.
 
-## The CD plan (when Azure is next switched on)
+## The CD plan (when the Google Cloud VMs are next switched on)
 
 1. **Images to GHCR** (GitHub Container Registry, `ghcr.io/ys403/...`): CI builds and pushes them
    with the commit's tag, using the built-in `GITHUB_TOKEN`. Every node pulls the same exact
    version. This replaces copying `.tar.gz` files to each VM by hand, and rollback = an older tag.
 2. **Deploy job, manual + approval** (GitHub "environment"), run by a **self-hosted runner on
-   node1**: the runner connects OUT to GitHub, so no new port is opened and SSH stays "admin IP only".
+   node1**: the runner connects OUT to GitHub, so no new port is opened and SSH stays IAP-only.
    It runs `deploy.sh` with the new tag. Manual, because the VMs are deallocated most of the time.

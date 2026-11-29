@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Prove the persona-controller can do exactly what it needs and nothing more.
 # "kubectl auth can-i --as=<account>" asks the API server's own RBAC check, without running any pod.
-#   bash k8s/check-rbac.sh        (inside Ubuntu, or on an Azure node)
+#   bash k8s/check-rbac.sh        (inside Ubuntu, or on a Google Cloud node with sudo)
 k() { /snap/bin/microk8s kubectl "$@"; }
 SA=system:serviceaccount:storycloud:persona-controller
 pass=0; fail=0

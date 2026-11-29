@@ -1,6 +1,8 @@
 #cloud-config
 # Runs once, on each VM's first boot (Terraform fills in the $${...} values).
 # Node 1 starts the cluster; nodes 2 and 3 join it, so all 3 are full members (3 votes = quorum).
+# On Google Cloud your SSH user is created the first time you log in (after this has run), so on
+# the VMs use "sudo microk8s ...".
 package_update: true
 packages: [jq]
 
@@ -12,9 +14,11 @@ write_files:
       set -euo pipefail
       exec > >(tee -a /var/log/storycloud-setup.log) 2>&1
       echo "== $(date -Is) installing MicroK8s ${channel}"
-      snap install microk8s --classic --channel=${channel}
-      usermod -a -G microk8s ${admin_user}
-      mkdir -p /home/${admin_user}/.kube && chown -R ${admin_user}: /home/${admin_user}/.kube
+      # retry: in the first seconds after boot, outbound traffic through Cloud NAT may not work yet
+      for i in $(seq 1 10); do
+        if snap install microk8s --classic --channel=${channel}; then break; fi
+        echo "snap install failed, retrying in 15 s ($i/10)"; sleep 15
+      done
       microk8s status --wait-ready
 %{ if first ~}
       echo "== node 1: allow the others to join with the shared token (valid 2 hours)"

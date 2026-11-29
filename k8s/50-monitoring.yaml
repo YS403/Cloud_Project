@@ -4,7 +4,7 @@
 # Neither is exposed by the Ingress: the dashboards show internal detail, so they stay private.
 # Look at them through a tunnel:
 #   kubectl -n storycloud port-forward svc/grafana 3001:3000      ->  http://localhost:3001
-#   (Azure: ssh -L 3001:localhost:3001 ... to node1 first)
+#   (Google Cloud: gcloud compute ssh storycloud-k8s-node1 --tunnel-through-iap -- -L 3001:localhost:3001 first)
 #
 # Prometheus is also the autoscaling signal: KEDA asks it how much work each agent role has
 # (k8s/45-autoscaling.yaml). Its data lives in an emptyDir (3 days): monitoring history is

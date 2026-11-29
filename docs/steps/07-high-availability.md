@@ -130,4 +130,4 @@ found: [step 10](10-load-and-failover-tests.md).
 
 ## Still to do
 
-- The same on the 3 Azure VMs (step 8), plus switching one VM off.
+- The same on the 3 Google Cloud VMs (step 8), plus switching one VM off.

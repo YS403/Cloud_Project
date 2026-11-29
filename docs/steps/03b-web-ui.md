@@ -27,7 +27,7 @@ are **client** components (`"use client"`): they run in the browser and hold the
 **Runtime config, not build-time config.** Next.js normally bakes `NEXT_PUBLIC_*` variables into
 the JavaScript at *build* time, so you'd need one image per environment. Reading the variable in
 a server component at request time (`dynamic = "force-dynamic"`) means **one image runs
-everywhere** (laptop, Kubernetes, Azure), and only the environment changes. This is the 12-factor
+everywhere** (laptop, Kubernetes, Google Cloud), and only the environment changes. This is the 12-factor
 "build once, deploy many" idea.
 
 **Multi-stage Docker build.** There are three `FROM` stages: install deps, build, run. Only the last
