@@ -5,3 +5,5 @@ time,label,stories,passages_target,passages_committed,stories_finished,seconds,p
 2026-11-29 19:22,"C2 mock (1.5 s per call), 3 stories x 5 passages, default copies",3,15,15,3,48.8,18.45,8.8,12.7,12.9,0,storycloud-k8s-node1:3 storycloud-k8s-node3:12,character:3 dialogue:6 plot:6
 2026-11-29 19:23,"C2 mock (1.5 s per call), 6 stories x 5 passages, default copies",6,30,30,6,49.9,36.08,8.7,12.0,13.4,0,storycloud-k8s-node1:9 storycloud-k8s-node2:6 storycloud-k8s-node3:15,character:6 dialogue:12 plot:12
 2026-11-29 19:28,"C2 mock (1.5 s per call), 12 stories x 5 passages, default copies",12,60,60,12,101.4,35.5,13.0,33.7,39.0,0,storycloud-k8s-node1:11 storycloud-k8s-node2:21 storycloud-k8s-node3:28,character:12 dialogue:24 plot:24
+2026-11-29 20:13,"LOCAL GPU RTX 5080 gemma3:1b (Compose), 1 stories x 2 passages",1,2,2,1,66.3,1.81,33.1,62.0,62.0,0,0b843f6b62da:2,plot:2
+2026-11-29 20:13,"LOCAL GPU RTX 5080 gemma3:1b (Compose), 3 stories x 2 passages",3,6,6,3,15.2,23.68,6.0,8.1,8.1,0,01780ed16b86:1 0b843f6b62da:5,dialogue:1 plot:5
