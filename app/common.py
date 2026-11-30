@@ -2,7 +2,6 @@
 
 Redis (the messenger):
   jobs:<role>                stream per agent role, consumer group "agents"  (work queue)
-  jobs:persona:<char id>     one character's OWN queue, read by that character's own pod (Kubernetes)
   round:<id>:replies         stream the agents answer on for one round       (reply-to)
   story:<id>:version         cached copy of the committed version (agents use it to skip stale jobs)
   story:<id>:updates         pub/sub channel: commits and log lines, pushed live
@@ -26,7 +25,7 @@ DATABASE_RO_URL = os.getenv("DATABASE_RO_URL", "")
 NODE = os.getenv("NODE_NAME", socket.gethostname())  # Kubernetes will pass the real node name
 
 GROUP = "agents"
-ROLES = ("plot", "character", "dialogue", "editor", "critic", "host", "persona")
+ROLES = ("plot", "character", "dialogue", "editor", "critic", "host")
 WRITERS = ("plot", "character", "dialogue")  # roles that write passages
 CAST_REPLIES = "cast:replies"    # character agent: new characters for the cast
 CHAT_REPLIES = "chat:replies"    # host agent: its reading of a reader's chat message
@@ -44,11 +43,6 @@ def alive():
 
 def jobs(role):
     return f"jobs:{role}"
-
-
-def persona_jobs(character_id):
-    """The queue of ONE character's own agent (phase 2: a Deployment per character)."""
-    return f"jobs:persona:{character_id}"
 
 
 def version_key(story_id):

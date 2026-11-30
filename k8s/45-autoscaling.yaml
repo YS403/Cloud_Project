@@ -161,28 +161,3 @@ spec:
         serverAddress: http://prometheus.storycloud.svc:9090
         query: (max(storycloud_queue_waiting{queue="jobs:host"}) + max(storycloud_queue_in_progress{queue="jobs:host"})) or vector(0)
         threshold: "1"
-
----
-apiVersion: keda.sh/v1alpha1
-kind: ScaledObject
-metadata:
-  name: persona-agent
-  namespace: storycloud
-spec:
-  scaleTargetRef: { name: persona-agent }
-  minReplicaCount: 2
-  maxReplicaCount: 4
-  pollingInterval: 10             # ask Prometheus every 10 s
-  cooldownPeriod: 120
-  fallback: { failureThreshold: 3, replicas: 2 }
-  advanced:
-    horizontalPodAutoscalerConfig:
-      behavior:
-        scaleUp: { stabilizationWindowSeconds: 0 }       # help at once
-        scaleDown: { stabilizationWindowSeconds: 120 }   # but don't flap between rounds
-  triggers:
-    - type: prometheus
-      metadata:
-        serverAddress: http://prometheus.storycloud.svc:9090
-        query: (max(storycloud_queue_waiting{queue="jobs:persona"}) + max(storycloud_queue_in_progress{queue="jobs:persona"})) or vector(0)
-        threshold: "1"

@@ -14,7 +14,7 @@ export default function Home({ wsBase }) {
   const [stories, setStories] = useState(null); // null = still loading
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [form, setForm] = useState({ title: "", genre: "mystery", premise: "", max_passages: 5 });
+  const [form, setForm] = useState({ title: "", genre: "mystery", premise: "" });
 
   async function load() {
     try { setStories(await api("GET", "/api/stories")); } catch (e) { setError(e.message); setStories([]); }
@@ -32,7 +32,7 @@ export default function Home({ wsBase }) {
     e.preventDefault();
     setBusy(true);
     try {
-      const s = await api("POST", "/api/stories", { ...form, max_passages: Number(form.max_passages), user_id: userState.user?.id });
+      const s = await api("POST", "/api/stories", { ...form, user_id: userState.user?.id });
       router.push(`/story/${s.id}`);
     } catch (err) { setError(err.message); setBusy(false); }
   }
@@ -67,7 +67,7 @@ export default function Home({ wsBase }) {
                     </div>
                     <b className="story-card-title">{s.title}</b>
                     <div className="story-card-foot">
-                      <span className="muted">{s.version} of {s.max_passages} passages{s.created_by ? `, by ${s.created_by}` : ""}</span>
+                      <span className="muted">{s.max_passages ? `${s.version} of ${s.max_passages}` : s.version} passage{s.version === 1 ? "" : "s"}{s.created_by ? `, by ${s.created_by}` : ""}</span>
                       <ArrowRight size={16} weight="bold" className="go" />
                     </div>
                   </a>
@@ -89,7 +89,7 @@ export default function Home({ wsBase }) {
                 <span>Opening premise</span>
                 <textarea rows={4} value={form.premise} onChange={set("premise")} required
                           placeholder="A boy named Sam and his dad, Mark, dig up a locked box under the old oak tree." />
-                <small>Name a character or two: the agents give each one a persona.</small>
+                <small>Name a character or two: the agents keep a character sheet for each one.</small>
               </label>
               <div className="field-row">
                 <label className="field">
@@ -98,15 +98,6 @@ export default function Home({ wsBase }) {
                     {GENRES.map((g) => <option key={g}>{g}</option>)}
                   </select>
                 </label>
-                <div className="field">
-                  <span>Length</span>
-                  <div className="segmented" role="radiogroup" aria-label="Number of passages">
-                    {[2, 3, 4, 5].map((n) => (
-                      <button key={n} type="button" role="radio" aria-checked={Number(form.max_passages) === n}
-                              className={Number(form.max_passages) === n ? "on" : ""} onClick={() => setForm({ ...form, max_passages: n })}>{n}</button>
-                    ))}
-                  </div>
-                </div>
               </div>
               <button type="submit" className="primary" disabled={busy}><Plus size={16} weight="bold" /> {busy ? "Starting" : "Start story"}</button>
               {error && <span className="error">{error}</span>}
@@ -116,7 +107,7 @@ export default function Home({ wsBase }) {
           <section className="box">
             <h2>The team</h2>
             <div className="team-tiles">
-              {[...TEAM, "persona"].map((r) => (
+              {TEAM.map((r) => (
                 <div key={r} className="team-tile">
                   <RoleMark role={r} size={30} />
                   <div><b>{ROLES[r].label}</b><span>{ROLES[r].does}</span></div>

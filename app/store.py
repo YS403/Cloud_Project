@@ -28,7 +28,7 @@ def pool():
 def running_stories(db):
     with db.connection() as conn:
         return conn.execute(
-            "SELECT id FROM stories WHERE status = 'running' AND version < max_passages ORDER BY id"
+            "SELECT id FROM stories WHERE status = 'running' AND (max_passages IS NULL OR version < max_passages) ORDER BY id"
         ).fetchall()
 
 
@@ -44,7 +44,7 @@ def context(db, story_id):
                      "cast": cast(db, story_id)}
 
 
-# ---- the cast (persona agents' character sheets) ---------------------------------------------
+# ---- the cast (character sheets) ---------------------------------------------------------
 
 CAST_COLUMNS = "id, name, description, personality, voice, goal, traits, created_by"
 
@@ -138,7 +138,7 @@ def commit(db, story_id, base_version, passage, idea_id=None):
     with db.connection() as conn, conn.transaction():
         row = conn.execute(
             "UPDATE stories SET version = version + 1, updated_at = now(), "
-            "status = CASE WHEN version + 1 >= max_passages THEN 'finished' ELSE status END "
+            "status = CASE WHEN version + 1 >= max_passages THEN 'finished' ELSE status END "  # NULL max = no limit
             "WHERE id = %s AND version = %s AND status = 'running' RETURNING version",
             (story_id, base_version)).fetchone()
         if row is None:
@@ -159,6 +159,25 @@ def version(db, story_id):
     with db.connection() as conn:
         row = conn.execute("SELECT version FROM stories WHERE id = %s", (story_id,)).fetchone()
     return row[0] if row else None
+
+
+def status(db, story_id):
+    """(status, version, max_passages) - max_passages None = the story has no length limit."""
+    with db.connection() as conn:
+        return conn.execute("SELECT status, version, max_passages FROM stories WHERE id = %s", (story_id,)).fetchone()
+
+
+def set_status(db, story_id, new_status):
+    with db.connection() as conn:
+        return conn.execute("UPDATE stories SET status = %s, updated_at = now() WHERE id = %s AND status = 'running' "
+                            "RETURNING id", (new_status, story_id)).fetchone() is not None
+
+
+def unread_chat(db, story_id):
+    """Has a reader sent a message the host hasn't read yet? (then a steer may be on its way)"""
+    with db.connection() as conn:
+        return conn.execute("SELECT 1 FROM chat_messages WHERE story_id = %s AND role IS NULL AND intent IS NULL "
+                            "AND created_at > now() - interval '2 minutes' LIMIT 1", (story_id,)).fetchone() is not None
 
 
 def max_round_id(db):

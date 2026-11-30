@@ -18,7 +18,7 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
   several copies, each holding per-story leases.
 - **Web app**: home screen and live story page (WebSocket), ideas and upvotes, nickname users.
 - **Deployment path**: Docker Compose locally, then MicroK8s locally, then 3 Google Cloud VMs
-  (first built on Azure; moved to Google Cloud, see decision #47).
+  (first built on Azure; moved to Google Cloud, see decision #49).
 
 ## Build steps
 
@@ -28,8 +28,8 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 | 2 | Orchestrator + agents, scaling, failover | [docs/steps/02-agents-and-orchestrator.md](docs/steps/02-agents-and-orchestrator.md) | done |
 | 3 | API (REST + WebSockets), Next.js UI, nginx gateway | [3a](docs/steps/03a-api.md), [3b](docs/steps/03b-web-ui.md), [3c](docs/steps/03c-gateway.md) | done |
 | 4 | Ollama: real models, per-role models, live drafts | [docs/steps/04-ollama.md](docs/steps/04-ollama.md) | done |
-| 5 | Agent team: writer choice, weighted voting, editor, guardrails, chat, persona agents | [docs/steps/05a-agent-team.md](docs/steps/05a-agent-team.md) | done |
-| 6 | Kubernetes (MicroK8s): app tier, self-healing, rolling updates, RBAC, persona-controller | [6b](docs/steps/06b-kubernetes-app.md), [6c](docs/steps/06c-kubernetes-demos.md) | done |
+| 5 | Agent team: writer choice, weighted voting, editor, guardrails, chat, cast sheets (persona agents later removed) | [docs/steps/05a-agent-team.md](docs/steps/05a-agent-team.md) | done |
+| 6 | Kubernetes (MicroK8s): app tier, self-healing, rolling updates, RBAC (persona-controller later removed) | [6b](docs/steps/06b-kubernetes-app.md), [6c](docs/steps/06c-kubernetes-demos.md) | done |
 | 7 | High availability: CloudNativePG (3 instances, synchronous), read-only fallback, disposable Redis, 2 orchestrators with leases, KEDA autoscaling, PDBs, spread over nodes | [docs/steps/07-high-availability.md](docs/steps/07-high-availability.md) | built; KEDA tested locally |
 | 8 | Google Cloud with Terraform: 3 VMs, VPC, firewall, Cloud NAT, load balancer, SSH through IAP, cloud-init installs MicroK8s | [docs/steps/08-gcp-terraform.md](docs/steps/08-gcp-terraform.md) (earlier Azure build: [08-azure](docs/steps/08-azure-terraform.md)) | Azure: done; Google Cloud: written, not yet applied |
 | 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | [docs/steps/09-monitoring.md](docs/steps/09-monitoring.md) | done |

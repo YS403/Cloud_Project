@@ -1,13 +1,13 @@
 "use client";
 // The live story page:
-//   top     - AGENTS AT WORK: one small box per agent and per character persona, live
+//   top     - AGENTS AT WORK: one small box per agent, live
 //   left    - the STORY: committed passages only (how each was chosen: "how the agents chose this")
 //   right   - CHAT with the agents (Claude-style), plus Cast / Log tabs
 import { useEffect, useRef, useState } from "react";
 import { api, useLive, useUser } from "../../lib";
-import { AgentDesk, AuthorBadges, ProposalSwiper, ROLES, WithBadges, cardKey, reduceCard, useAgents } from "../../agents";
+import { AgentDesk, AuthorBadges, Badge, ProposalSwiper, ROLES, WithBadges, cardKey, reduceCard, useAgents } from "../../agents";
 import Chat from "../../Chat";
-import { ArrowLeft, Lock, Pause, Play } from "@phosphor-icons/react";
+import { ArrowLeft, Flag, Lock, Pause, Play } from "@phosphor-icons/react";
 
 const byQueue = (ideas) => [...ideas].sort((a, b) => (b.steer ? 1 : 0) - (a.steer ? 1 : 0) || b.votes - a.votes || a.id - b.id);
 
@@ -19,6 +19,7 @@ export default function Story({ id, wsBase }) {
   const [cards, setCards] = useState({}); // agent box key -> what that agent is doing
   const [tab, setTab] = useState("chat");
   const [error, setError] = useState("");
+  const [confirmEnd, setConfirmEnd] = useState(false);
   const heartbeats = useAgents();
   const boxRef = useRef(null);
   const follow = useRef(true);
@@ -43,7 +44,7 @@ export default function Story({ id, wsBase }) {
           if (m.version <= v) return s;
           if (m.version > v + 1) { resync(); return s; }
           setNewest(m.version);
-          return { ...s, story: { ...s.story, version: m.version, status: m.version >= s.story.max_passages ? "finished" : s.story.status },
+          return { ...s, story: { ...s.story, version: m.version, status: s.story.max_passages && m.version >= s.story.max_passages ? "finished" : s.story.status },
                    passages: [...s.passages, { version: m.version, text: m.text, agent_id: m.author, role: m.role,
                                                score: m.score, edited_by: m.edited_by, round_id: m.round }] };
         }
@@ -52,6 +53,7 @@ export default function Story({ id, wsBase }) {
         case "idea":      return s.ideas.some((i) => i.id === m.idea.id) ? s : { ...s, ideas: byQueue([...s.ideas, m.idea]) };
         case "idea_used": return { ...s, ideas: s.ideas.filter((i) => i.id !== m.idea_id) };
         case "cast":      return { ...s, cast: m.cast };
+        case "awaiting":  return { ...s, awaiting: m.version };  // waiting for a reader after passage N (0 = not waiting)
         case "chat":      return s.chat.some((x) => x.id === m.message.id) ? s : { ...s, chat: [...s.chat, m.message].slice(-120) };
         default:          return s;
       }
@@ -83,7 +85,7 @@ export default function Story({ id, wsBase }) {
         <h1>{story.title}</h1>
         <span className="pill">{story.genre}</span>
         <span className={`pill ${story.status}`}>{story.status}</span>
-        <span className="pill">{story.version}/{story.max_passages} passages</span>
+        <span className="pill">{story.max_passages ? `${story.version}/${story.max_passages}` : story.version} passage{story.version === 1 ? "" : "s"}</span>
         <span className="pill">{viewers} reading</span>
         <span className={`live ${connected ? "on" : ""}`}>{connected ? "Live" : "Reconnecting"}</span>
         <span className="spacer" />
@@ -92,10 +94,19 @@ export default function Story({ id, wsBase }) {
             {running ? <><Pause size={14} weight="fill" /> Pause</> : <><Play size={14} weight="fill" /> Resume</>}
           </button>
         )}
+        {story.status !== "finished" && (confirmEnd ? (
+          <span className="confirm-end">
+            End the story here?
+            <button onClick={() => act(async () => { await api("POST", `/api/stories/${id}/status`, { status: "finished" }); setConfirmEnd(false); })}>Yes, finish</button>
+            <button className="ghost" onClick={() => setConfirmEnd(false)}>Keep going</button>
+          </span>
+        ) : (
+          <button className="ghost" onClick={() => setConfirmEnd(true)}><Flag size={14} weight="fill" /> Finish story</button>
+        ))}
         {error && <span className="error">{error}</span>}
       </div>
 
-      <AgentDesk cards={cards} heartbeats={heartbeats} cast={cast} />
+      <AgentDesk cards={cards} heartbeats={heartbeats} />
 
       <div className="story-grid">
         <section className="box fill">
@@ -116,7 +127,9 @@ export default function Story({ id, wsBase }) {
                 <ProposalSwiper storyId={story.id} roundId={p.round_id} finalText={p.text} />
               </div>
             ))}
-            {running && passages.length > 0 && <p className="next-hint">The next passage is being written - see the agents' boxes above.</p>}
+            {running && passages.length > 0 && <p className="next-hint">{snap.awaiting
+              ? "Your turn: tell the Host what happens next, or let the agents decide."
+              : "The next passage is being written - see the agents' boxes above."}</p>}
           </div>
         </section>
 
@@ -129,16 +142,18 @@ export default function Story({ id, wsBase }) {
 
           {tab === "chat" && (
             <Chat messages={chat} upNext={ideas} nickname={user?.nickname} finished={story.status === "finished"}
+                  awaiting={running && !!snap.awaiting}
+                  onContinue={() => act(() => api("POST", `/api/stories/${id}/continue`))}
                   onSend={(text) => api("POST", `/api/stories/${id}/chat`, { text, user_id: user?.id })} />
           )}
 
           {tab === "cast" && (
             <div className="tab-body">
-              <p className="muted">Each character has its own persona agent. Tell the agents about a character in the chat ("Sam is 6 ft tall") and it becomes a locked fact.</p>
+              <p className="muted">The Character agent keeps a sheet for each character, and every agent sees them. Tell the agents about a character in the chat ("Sam is 6 ft tall") and it becomes a locked fact.</p>
               {cast.length === 0 && <p className="muted">The Character agent creates the cast after the first passages.</p>}
               {cast.map((ch) => (
                 <div key={ch.id} className="cast-card">
-                  <div className="passage-head"><AuthorBadges agentId={`persona:${ch.name}`} /><span className="muted">created by {ch.created_by.startsWith("character") ? "the Character agent" : ch.created_by}</span></div>
+                  <div className="passage-head"><Badge role="character" name={ch.name} /><span className="muted">created by {ch.created_by.startsWith("character") ? "the Character agent" : ch.created_by}</span></div>
                   {ch.description && <p>{ch.description}</p>}
                   {(ch.personality || ch.goal) && <p className="muted">{ch.personality}{ch.personality && ch.goal ? " · " : ""}{ch.goal ? `wants: ${ch.goal}` : ""}</p>}
                   {Object.entries(ch.traits || {}).map(([k, t]) => (

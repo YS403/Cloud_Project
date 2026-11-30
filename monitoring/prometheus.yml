@@ -10,7 +10,7 @@ scrape_configs:
   # address per copy, so DNS discovery finds every copy without editing this file.
   - job_name: agents
     dns_sd_configs:
-      - names: [plot-agent, character-agent, dialogue-agent, editor-agent, critic-agent, host-agent, persona-agent]
+      - names: [plot-agent, character-agent, dialogue-agent, editor-agent, critic-agent, host-agent]
         type: A
         port: 9100
         refresh_interval: 10s

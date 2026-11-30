@@ -74,6 +74,12 @@ sudo microk8s kubectl -n storycloud rollout restart deployment
 # back to the real model: re-run k8s/deploy.sh (it re-applies k8s/01-config.yaml), then the same rollout restart
 ```
 
+**Stories wait for their readers** (since `0b92c74`, decision #48). A story that someone has open
+in a browser stops after every passage until a reader steers or presses "Let the agents decide";
+an open-ended story that nobody is reading pauses. The test scripts below create stories with a
+fixed number of passages and open no browser, so they run straight through. For a test you watch
+live (C4), press "Let the agents decide" after each passage, or keep the browser closed.
+
 | # | Test | Command (where) | What to record | Rubric |
 |---|---|---|---|---|
 | C1 | **Throughput of the writing path** | `python3 tools/throughput_test.py --base http://<ip> --stories 1 --label "real model, 1 story"`, then `--stories 3`, then `--stories 6` (Cloud Shell) | passages/min, time per passage p50/p95, which nodes wrote | Task 2 evaluation (runtime/throughput) |
@@ -86,10 +92,17 @@ sudo microk8s kubectl -n storycloud rollout restart deployment
 
 ### Results (fill in as we go)
 
+The 29 Nov runs measured the version **before** `0b92c74` (7 agent roles, with persona agents and
+persona scenes). Re-run C1 on the current version: without persona scenes a round makes fewer
+model calls, so it should be faster.
+
 | Test | Date | Result | Evidence file |
 |---|---|---|---|
-| C1 real, 1 / 3 / 6 stories | | | |
-| C2 mock, before / after scaling | | | |
+| Smoke test (old version) | 29 Nov | PASS: 3-passage story in 20 min 10 s, chat answered, every passage voted by other agents | `2026-11-29-gcp-smoke-test.txt` |
+| C1 real, 1 / 3 stories (old version) | 29 Nov | 0.54 / 0.39 passages/min, p50 112 s / 301 s, 0 errors | `throughput.csv`, `2026-11-29-C1-real-*.txt` |
+| C2 mock, 1 / 3 / 6 / 12 stories (old version) | 29 Nov | 7.2 / 18.5 / 36.1 / 35.5 passages/min; agents 8 -> 16, KEDA cap reached | `throughput.csv`, `2026-11-29-C2-mock-*.txt` |
+| Local GPU (RTX 5080, Compose, old version) | 29 Nov | 3 stories: 23.7 passages/min, p50 6.0 s | `2026-11-29-local-gpu-1-3-stories.txt` |
+| C1 real, current version | | | |
 | C3 k6, 100 readers | | | |
 | C4 scaling | | | |
 | C5 concurrency | | | |

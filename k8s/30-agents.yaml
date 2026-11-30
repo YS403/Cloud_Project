@@ -25,6 +25,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: plot-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -82,6 +83,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: character-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -139,6 +141,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: dialogue-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -196,6 +199,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: editor-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -253,6 +257,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: critic-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -310,6 +315,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: host-agent } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:
         - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
@@ -327,63 +333,6 @@ spec:
             - name: LLM_MODEL
               valueFrom:
                 configMapKeyRef: { name: storycloud-config, key: HOST_MODEL }
-            - { name: LLM_NUM_CTX, value: "2048" }
-            - name: NODE_NAME             # the downward API: tell the pod which node it runs on
-              valueFrom:
-                fieldRef: { fieldPath: spec.nodeName }
-          # no web endpoint to probe: the agent touches /tmp/alive every loop (at least every 2 s,
-          # or after each model call). Restart it if the file is older than 5 minutes.
-          livenessProbe:
-            exec:
-              command: ["sh", "-c", "test $(( $(date +%s) - $(stat -c %Y /tmp/alive) )) -lt 300"]
-            initialDelaySeconds: 30
-            periodSeconds: 30
-          resources:
-            requests: { cpu: 50m, memory: 64Mi }
-            limits: { memory: 256Mi }
----
-# persona agent: stateless. NO "replicas:" here - KEDA owns the count (k8s/45-autoscaling.yaml):
-# it adds copies while jobs:persona has a backlog and removes them when it is empty.
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: persona-agent
-  namespace: storycloud
-spec:
-  selector:
-    matchLabels:
-      app: persona-agent
-  template:
-    metadata:
-      labels:
-        app: persona-agent
-        tier: agents
-      annotations:                      # the in-cluster Prometheus scrapes pods that say so
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9100"
-    spec:
-      topologySpreadConstraints:        # extra copies go to OTHER nodes first (one VM failure != all copies)
-        - maxSkew: 1
-          topologyKey: kubernetes.io/hostname
-          whenUnsatisfiable: ScheduleAnyway
-          labelSelector: { matchLabels: { app: persona-agent } }
-      # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
-      tolerations:
-        - { key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
-        - { key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30 }
-      containers:
-        - name: agent
-          image: storycloud:dev
-          imagePullPolicy: Never          # loaded into the node by load-images.sh (a registry on the Google Cloud cluster)
-          command: ["python", "-m", "app.agent"]
-          envFrom:
-            - configMapRef: { name: storycloud-config }
-            - secretRef: { name: storycloud-secrets }
-          env:
-            - { name: AGENT_ROLE, value: persona }
-            - name: LLM_MODEL
-              valueFrom:
-                configMapKeyRef: { name: storycloud-config, key: PERSONA_MODEL }
             - { name: LLM_NUM_CTX, value: "2048" }
             - name: NODE_NAME             # the downward API: tell the pod which node it runs on
               valueFrom:

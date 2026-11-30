@@ -1,9 +1,9 @@
-"""The cast (characters as persona agents) and reader chat: shared shapes and helpers.
+"""The cast (characters) and reader chat: shared shapes and helpers.
 
-Each character in a story has a CHARACTER SHEET (PostgreSQL table `characters`). The sheet is the
-persona agent's identity: whichever persona worker takes a job for "Sam" becomes Sam for that
-job. (Phase 2, on Kubernetes: one Deployment per character.) Traits a reader sets in the chat
-are LOCKED: they go into every prompt and beat anything a model invents.
+Each character in a story has a CHARACTER SHEET (PostgreSQL table `characters`), written by the
+character agent. Every writer and judge sees the sheets, which keeps characters consistent.
+Traits a reader sets in the chat are LOCKED: they go into every prompt and beat anything a model
+invents.
 """
 import re
 
@@ -33,12 +33,6 @@ CHAT_SCHEMA = {  # the host agent's reading of one chat message
         "reply": _STR(300),
     },
     "required": ["intent", "character", "traits", "direction", "reply"],
-}
-
-LINE_SCHEMA = {  # one persona's turn in a scene
-    "type": "object",
-    "properties": {"line": _STR(240), "action": _STR(80)},
-    "required": ["line", "action"],
 }
 
 
@@ -92,43 +86,3 @@ def sheet_text(ch):
     if locked:
         bits.append("LOCKED FACTS (never contradict): " + "; ".join(locked))
     return " - ".join(bits)
-
-
-def mentioned(cast, texts):
-    """Cast members named in these texts, most recently mentioned first."""
-    seen = []
-    for text in reversed(texts):
-        for ch in cast:
-            if re.search(rf"\b{re.escape(ch['name'].split()[0])}\b", text) and ch["name"] not in seen:
-                seen.append(ch["name"])
-    return [ch for name in seen for ch in cast if ch["name"] == name]
-
-
-def is_speech(line, name):
-    """Guardrail: is this something a person SAYS, rather than narration about them?
-    Small models often write "Sam's eyes widened as..." when asked for Sam's words."""
-    line = line.strip().strip('"“”')
-    if len(line.split()) < 2 or len(line) > 240:
-        return False
-    first = name.split()[0]
-    if re.match(rf"^{re.escape(first)}('s)?\b", line):          # starts by talking ABOUT the speaker
-        return False
-    if re.search(r"\b(his|her) (eyes|brow|voice|gaze|face)\b", line, re.I):  # narration tell-tales
-        return False
-    return True
-
-
-def compose_scene(turns):
-    """[(name, line, action)] -> a dialogue passage: '"Line," Sam said, folding his arms.'"""
-    out = []
-    for name, line, action in turns:
-        line = line.strip().strip('"“”').strip()
-        if not line:
-            continue
-        if line.endswith("."):  # "Stay behind me," Mark said - a comma, not a full stop, before the tag
-            line = line[:-1] + ","
-        action = action.strip().rstrip(".")
-        if action:
-            action = action[0].lower() + action[1:]
-        out.append(f'"{line}" {name} said' + (f", {action}." if action else "."))
-    return " ".join(out)

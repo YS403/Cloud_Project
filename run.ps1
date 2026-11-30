@@ -100,7 +100,7 @@ switch ($Action) {
     "mock"   { Start-App "mock" }
     "stop"   { Need-Docker; Say "stopping (data is kept)"; docker compose stop; Write-Host "stopped. Start again with .\run.ps1" -ForegroundColor Green }
     "status" { Need-Docker; docker compose ps --format "table {{.Service}}`t{{.Status}}" }
-    "logs"   { Need-Docker; docker compose logs -f --tail 20 orchestrator plot-agent critic-agent host-agent persona-agent }
+    "logs"   { Need-Docker; docker compose logs -f --tail 20 orchestrator plot-agent critic-agent host-agent }
     "reset"  {
         Need-Docker
         $ok = Read-Host "This DELETES every story and the downloaded model. Type yes to continue"

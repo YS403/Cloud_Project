@@ -1,7 +1,7 @@
 # Step 8 (history): the private cloud on Azure (Terraform + 3 VMs + MicroK8s)
 
 > **Replaced by [08-gcp-terraform.md](08-gcp-terraform.md).** The project moved to Google Cloud
-> (decision #47); `infra/terraform/` now builds the Google Cloud version. This page is kept
+> (decision #49); `infra/terraform/` now builds the Google Cloud version. This page is kept
 > because the measurements below were taken on Azure.
 
 > Learning notes written with AI help (Claude). Use them to understand the work. **Do not paste

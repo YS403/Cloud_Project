@@ -179,6 +179,14 @@ form.stack { display: grid; gap: 14px; }
 .story-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .story-bar { flex: none; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .story-bar h1 { margin-right: 6px; }
+/* "Finish story" asks once before ending the story for everyone */
+.confirm-end { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 650; color: var(--choc); }
+/* after each passage the story waits for its readers: a prompt above the chat box */
+.steer-window { position: relative; overflow: hidden; display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+  background: var(--gold-soft); color: var(--choc); border: 1px solid var(--gold); border-radius: var(--r-card); padding: 8px 12px; font-size: 13px; }
+.steer-window b { font-weight: 750; }
+.steer-window span { flex: 1; min-width: 0; }
+.steer-window button.small { padding: 4px 10px; font-size: 12px; white-space: nowrap; }
 .story-bar .back { display: inline-flex; width: 32px; height: 32px; align-items: center; justify-content: center; border-radius: 50%; color: var(--choc); background: #fff; border: 1px solid var(--line-strong); box-shadow: var(--shadow-1); }
 .story-bar .back:hover { background: var(--gold-soft); }
 .spacer { flex: 1; }

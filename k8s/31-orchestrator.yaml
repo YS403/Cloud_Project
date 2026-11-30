@@ -30,6 +30,7 @@ spec:
           topologyKey: kubernetes.io/hostname
           whenUnsatisfiable: ScheduleAnyway
           labelSelector: { matchLabels: { app: orchestrator } }
+          matchLabelKeys: [pod-template-hash]   # count only pods of the SAME version, so a rolling update spreads the new copies too
       terminationGracePeriodSeconds: 15
       # a node that stops answering: move its pods after 30 s (the default is 300 s = 5 minutes)
       tolerations:

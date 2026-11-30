@@ -10,7 +10,7 @@ scrape_configs:
   - job_name: pods
     kubernetes_sd_configs:
       - role: pod
-        namespaces: { names: [storycloud, storycloud-personas] }
+        namespaces: { names: [storycloud] }
     relabel_configs:
       - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
         regex: "true"
@@ -65,7 +65,7 @@ scrape_configs:
     metric_relabel_configs:
       # keep only our namespaces' containers: the full set is thousands of series
       - source_labels: [namespace]
-        regex: storycloud|storycloud-personas
+        regex: storycloud
         action: keep
 
   - job_name: prometheus

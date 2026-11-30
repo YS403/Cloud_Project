@@ -76,7 +76,11 @@ print(f"     story {sid} started, waiting for the agents...", flush=True)
 
 t0, snap = time.time(), {}
 while time.time() - t0 < args.timeout:
-    _, snap = call("GET", f"/api/stories/{sid}")
+    try:
+        _, snap = call("GET", f"/api/stories/{sid}")
+    except (urllib.error.URLError, ConnectionError, TimeoutError):
+        time.sleep(3)  # one network blip while waiting is not a failure; keep polling
+        continue
     if snap["story"]["status"] == "finished" and any(m.get("role") for m in snap.get("chat", [])):
         break
     time.sleep(3)

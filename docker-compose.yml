@@ -7,7 +7,7 @@
 #   Step 4: ollama (open models) + model-pull job + database migrations
 #   Step 5a: character, dialogue and editor agents; weighted multi-agent voting
 #   Step 5b: archivist agent + story bible (removed later: see docs/decisions.md)
-#   Step 5c: host agent (reader chat) + persona agents (one per character)
+#   Step 5c: host agent (reader chat) + the cast's character sheets (persona agents removed later)
 #   Step 9: monitoring - Prometheus (127.0.0.1:9090), Grafana (127.0.0.1:3001)
 # Later steps add the web app and Ollama to this same file.
 
@@ -163,9 +163,7 @@ services:
       <<: *deps
       ollama-pull: { condition: service_completed_successfully }
 
-  # Step 5c: the HOST reads readers' chat; PERSONA workers play the characters. Any persona
-  # worker can be any character: the character sheet travels with each job (Phase 2 on
-  # Kubernetes: one Deployment per character).
+  # Step 5c: the HOST reads readers' chat and turns it into instructions for the team.
   host-agent:
     <<: *app
     command: ["python", "-m", "app.agent"]
@@ -173,19 +171,6 @@ services:
       <<: *env
       AGENT_ROLE: host
       LLM_MODEL: ${HOST_MODEL:-llama3.2:1b}
-    depends_on:
-      <<: *deps
-      ollama-pull: { condition: service_completed_successfully }
-
-  persona-agent:
-    <<: *app
-    command: ["python", "-m", "app.agent"]
-    deploy:
-      replicas: 2
-    environment:
-      <<: *env
-      AGENT_ROLE: persona
-      LLM_MODEL: ${PERSONA_MODEL:-llama3.2:1b}
     depends_on:
       <<: *deps
       ollama-pull: { condition: service_completed_successfully }

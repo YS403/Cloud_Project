@@ -1,7 +1,7 @@
 # How to run StoryCloud
 
 StoryCloud is a live storytelling app. A team of AI agents (Plot, Character, Dialogue, Editor,
-Critic, Host, and one persona agent per character) writes a story together, and you
+Critic and Host) writes a story together, and you
 steer it by chatting. Everything runs in Docker containers on your own machine.
 
 ## 1. What you need
@@ -45,7 +45,7 @@ The script creates a `.env` file the first time (settings plus a random database
 3. **Chat** with the agents on the right, for example:
    - `Sam is 6ft tall`: a locked fact about a character
    - `Next, the lights go out`: steers what happens in the next passage
-   - `Sam has a mum named Nani`: adds a new character with her own persona agent
+   - `Sam has a mum named Nani`: adds a new character to the cast
    - `Who is Mark?`: a question, which the Host answers
 4. Under each passage, **"how the agents chose this"** lets you swipe through every proposal,
    with each agent's score and reason.

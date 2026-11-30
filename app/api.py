@@ -288,7 +288,7 @@ class NewStory(BaseModel):
     title: str = Field(min_length=1, max_length=100)
     genre: str = Field(default="any", max_length=30)
     premise: str = Field(min_length=10, max_length=600)
-    max_passages: int = Field(default=5, ge=2, le=5)   # stories are at most 5 passages
+    max_passages: int | None = Field(default=None, ge=1, le=200)   # None = no limit: runs until a reader finishes it
     user_id: int | None = None
 
 
@@ -315,14 +315,15 @@ async def snapshot(story_id):
     # it instead of failing the whole page - everything else here comes from PostgreSQL
     try:
         log = [json.loads(x) for x in reversed(await r.lrange(f"story:{story_id}:log", 0, 49))]
+        awaiting = int(await r.get(f"story:{story_id}:awaiting") or 0)  # waiting for a reader after passage N
     except RedisError:
-        log = []
+        log, awaiting = [], 0
     cast_rows = await read("SELECT id, name, description, personality, voice, goal, traits, created_by "
                             "FROM characters WHERE story_id = %s ORDER BY id", (story_id,))
     chat = await read("SELECT * FROM (SELECT id, author, role, text, intent, created_at FROM chat_messages "
                        "WHERE story_id = %s ORDER BY id DESC LIMIT 60) last ORDER BY id", (story_id,))
     return {"type": "snapshot", "story": story, "passages": passages, "ideas": ideas, "log": log,
-            "cast": cast_rows, "chat": chat, "served_by": INSTANCE}
+            "cast": cast_rows, "chat": chat, "awaiting": awaiting, "served_by": INSTANCE}
 
 
 @app.get("/api/stories/{story_id}")
@@ -334,7 +335,7 @@ async def get_story(story_id: int):
 
 
 class StatusChange(BaseModel):
-    status: Literal["running", "paused"]
+    status: Literal["running", "paused", "finished"]   # "finished" = a reader ends the story (stories have no fixed length)
 
 
 @app.post("/api/stories/{story_id}/status")
@@ -345,6 +346,16 @@ async def set_status(story_id: int, body: StatusChange):
         raise HTTPException(409, "story not found or already finished")
     await notify(c.updates(story_id), dumps({"type": "status", "story_id": story_id, "status": body.status}))
     return row
+
+
+@app.post("/api/stories/{story_id}/continue")
+async def let_agents_decide(story_id: int):
+    """The story is waiting for its readers after a passage: "Let the agents decide" = carry on
+    without a steer (the agents choose what happens next)."""
+    await must_be_open(story_id)
+    if await r.delete(f"story:{story_id}:awaiting"):
+        await notify(c.updates(story_id), dumps({"type": "awaiting", "version": 0}))
+    return {"ok": True}
 
 
 class NewIdea(BaseModel):

@@ -17,8 +17,7 @@ data:
   VOTES_PER_PROPOSAL: "2"
   CRITIC_WEIGHT: "2"
   CAST_EVERY: "2"           # look for new characters every N passages
-  MAX_CAST: "5"             # at most N persona agents per story
-  PERSONA_VOTES: "1"        # characters judge passages about themselves
+  MAX_CAST: "5"             # at most N characters in a story's cast
   # models: every model to download, and which one each agent type uses.
   # Change one: edit here, "bash k8s/deploy.sh", then "kubectl rollout restart deployment".
   OLLAMA_MODELS: gemma3:1b
@@ -28,4 +27,3 @@ data:
   EDITOR_MODEL: gemma3:1b
   CRITIC_MODEL: gemma3:1b
   HOST_MODEL: gemma3:1b
-  PERSONA_MODEL: gemma3:1b
