@@ -1,11 +1,14 @@
 """Trace one story through every agent: who wrote each passage, who voted and why, what the editor
 did, what the host and the character agent did, and each agent's job counters.
 
-  python tools/trace_story.py [--base http://127.0.0.1:8080] [--passages 5]
+  python tools/trace_story.py [--base http://127.0.0.1:8080] [--passages 5] [--finish]
 
-It starts a story (fixed length, so nobody has to watch it), talks to the Host while it runs
-(a fact, a question and a steer), waits for the end, then prints the trace and a pass/fail line
-per agent. Standard library only.
+It starts a story, talks to the Host while it runs (a fact, a question and a steer), waits for the
+end, then prints the trace and a pass/fail line per agent, plus a check that the story ENDED (it
+finished at the right passage and the Host said "The End"). Standard library only.
+  default   fixed length: the last passage is written as the ending
+  --finish  no length (like the web UI): keeps resuming it, then presses "Finish story" after
+            --passages - 1 passages, so the agents write one more passage as the ending
 """
 import argparse
 import json
@@ -18,6 +21,7 @@ p.add_argument("--base", default="http://127.0.0.1:8080")
 p.add_argument("--prometheus", default="http://127.0.0.1:9090", help='"" to skip the job counters')
 p.add_argument("--passages", type=int, default=5)
 p.add_argument("--timeout", type=float, default=1500)
+p.add_argument("--finish", action="store_true", help='no fixed length: press "Finish story" instead')
 args = p.parse_args()
 
 
@@ -43,14 +47,16 @@ def jobs_by_role():
 
 
 before = jobs_by_role()
-story = call("POST", "/api/stories", {"title": "Agent trace", "genre": "mystery", "max_passages": args.passages,
+story = call("POST", "/api/stories", {"title": "Agent trace", "genre": "mystery",
+                                      "max_passages": None if args.finish else args.passages,
                                       "premise": "A night guard named Omar hears a piano playing in the closed museum. "
                                                  "His sister Lina, a detective, arrives to help."})
 sid = story["id"]
-print(f"story {sid}: {args.passages} passages", flush=True)
+print(f"story {sid}: {args.passages} passages" + (" (Finish story pressed before the last)" if args.finish else ""),
+      flush=True)
 call("POST", f"/api/stories/{sid}/chat", {"text": "Omar is 40 years old"})
 call("POST", f"/api/stories/{sid}/chat", {"text": "Who is Lina?"})
-steered = False
+steered = finish_pressed = False
 t0 = time.time()
 while time.time() - t0 < args.timeout:
     snap = call("GET", f"/api/stories/{sid}")
@@ -59,8 +65,19 @@ while time.time() - t0 < args.timeout:
         call("POST", f"/api/stories/{sid}/chat", {"text": "Next, the alarm goes off and Omar runs to the main hall"})
         steered = True
         print(f"  [{time.time() - t0:4.0f}s] v{v}: reader steered", flush=True)
-    if snap["story"]["status"] == "finished":
+    status = snap["story"]["status"]
+    if status == "finished":
         break
+    if args.finish and not finish_pressed and v >= args.passages - 1:
+        call("POST", f"/api/stories/{sid}/status", {"status": "ending"})  # the web UI's "Finish story"
+        finish_pressed = True
+        print(f"  [{time.time() - t0:4.0f}s] v{v}: pressed Finish story", flush=True)
+    elif args.finish and not finish_pressed:
+        # nobody has the page open, so an open-ended story pauses or waits after each passage: carry on
+        if status == "paused":
+            call("POST", f"/api/stories/{sid}/status", {"status": "running"})
+        elif snap.get("awaiting"):
+            call("POST", f"/api/stories/{sid}/continue")
     time.sleep(5)
 snap = call("GET", f"/api/stories/{sid}")
 print(f"  [{time.time() - t0:4.0f}s] finished: v{snap['story']['version']}\n", flush=True)
@@ -84,6 +101,9 @@ for pas in snap["passages"]:
             print(f"       {role:9s} x{vote.get('weight', '?')}  {vote.get('score')}  \"{str(vote.get('reason', ''))[:80]}\"")
     print(f"  text: {pas['text'][:160]}...\n")
 
+if snap["passages"]:
+    print(f"THE ENDING (passage {snap['passages'][-1]['version']}, in full - read it: does it resolve the story?)\n"
+          f"  {snap['passages'][-1]['text']}\n")
 print("CHAT (the Host's work)")
 for m in snap["chat"]:
     who = m["role"] or "reader"
@@ -108,6 +128,8 @@ if after:
                 parts.append(f"{kind} {outcome} x{d:.0f}")
         print(f"  {role:9s} " + (", ".join(parts) or "-"))
 
+ended = (snap["story"]["status"] == "finished" and snap["story"]["version"] == args.passages
+         and any("The End" in m["text"] for m in snap["chat"] if m["role"] == "host"))
 print("\nVERDICT")
 expect = {"plot": "wrote", "dialogue": "wrote", "character": "cast", "editor": "edited", "critic": "voted", "host": "chat"}
 ok = True
@@ -115,4 +137,8 @@ for role, need in expect.items():
     good = need in seen[role]
     ok &= good
     print(f"  {'PASS' if good else 'FAIL'} {role:9s} {', '.join(sorted(seen[role])) or 'did nothing'}")
+print(f"  {'PASS' if ended else 'FAIL'} ending    "
+      + (f"finished at v{args.passages}, last passage written as the ending, Host said The End" if ended
+         else f"status {snap['story']['status']} at v{snap['story']['version']}"))
+ok &= ended
 sys.exit(0 if ok else 1)

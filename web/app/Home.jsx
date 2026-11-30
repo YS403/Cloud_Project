@@ -6,7 +6,7 @@ import { api, useLive, useUser } from "./lib";
 import { ROLES, RoleMark, TEAM } from "./agents";
 
 const GENRES = ["mystery", "fantasy", "sci-fi", "horror", "comedy", "romance", "any"];
-const STATUS = { running: "Writing", paused: "Paused", finished: "Finished" };
+const STATUS = { running: "Writing", paused: "Paused", ending: "Ending", finished: "Finished" };
 
 export default function Home({ wsBase }) {
   const userState = useUser();

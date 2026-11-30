@@ -8,7 +8,10 @@ One round for one story:
      vote weighted most; the best weighted average wins
   5. REFINE: the editor polishes the winner (skipped if no editor answers in time)
   6. COMMIT as version v+1 only if the story is still at v; mark the idea used; push live
-  7. every few passages, ask the character agent to look for new characters, in the
+  7. ENDING: when a reader presses "Finish story" (status 'ending') or the last passage of a fixed
+     length is due, the plot agent writes a passage that RESOLVES the story and the voters judge
+     it as an ending; that commit sets 'finished' and the Host says "The End"
+  8. every few passages, ask the character agent to look for new characters, in the
      background; a separate thread handles its replies
 
 Rounds for different stories run in parallel threads, so a slow story doesn't hold up others.
@@ -150,7 +153,7 @@ def choose_voters(author_role, alive):
     return voters
 
 
-def problem_with(text, writer, recent, steer=None):
+def problem_with(text, writer, recent, steer=None, final=False):
     """Rule-based guardrail, BEFORE the (slow, costly) model votes. Returns why a proposal is
     rejected, or None if it may go to the vote. Rules catch what small models often get wrong."""
     if steer:
@@ -164,6 +167,8 @@ def problem_with(text, writer, recent, steer=None):
     for old in recent:
         if difflib.SequenceMatcher(None, old.lower(), text.lower()).ratio() > 0.75:
             return "repeats an earlier passage"
+    if final and text.rstrip().rstrip('"”’').endswith("?"):
+        return "an ending can't end on a question"
     if writer == "dialogue" and not any(q in text for q in ('"', "“")):
         return "a dialogue passage with no spoken lines"
     return None
@@ -199,12 +204,13 @@ def gather(r, story_id, rid, base, writer, voters, ctx, alive, steer, ready=None
     Returns (proposals seen, valid proposals, guardrail drops, votes)."""
     valid, dropped, votes = [], [], []
     seen, asked, vote_deadline = 0, 0, 0.0
-    prop_deadline = time.time() + PROPOSAL_TIMEOUT
+    # an ending is two model calls per proposal (plan the solution, then write it): allow twice as long
+    prop_deadline = time.time() + PROPOSAL_TIMEOUT * (2 if ctx.get("final") else 1)
 
     def arrived(pid, p):
         nonlocal seen, asked, vote_deadline
         seen += 1
-        why_not = problem_with(p["text"], writer, ctx["recent"], steer=steer)
+        why_not = problem_with(p["text"], writer, ctx["recent"], steer=steer, final=ctx.get("final"))
         if why_not:
             c.log(r, story_id, f"round {rid}: guardrail dropped {p['author']}'s proposal ({why_not})")
             dropped.append({**p, "status": "dropped", "reason": why_not})
@@ -250,6 +256,9 @@ def run_round(r, db, story_id):
     v, ctx = store.context(db, story_id)
     alive = alive_roles(r)
     writer, why = choose_writer(v, ctx["recent"], ctx["recent_roles"], alive)
+    final = ctx["final"]
+    if final and v > 0 and "plot" in alive:
+        writer, why = "plot", "writing the ENDING"  # resolving the story is the plot agent's job
     rid = next_round_id(r, db)
     if writer is None:
         c.log(r, story_id, f"round {rid}: waiting - {why}")
@@ -259,8 +268,8 @@ def run_round(r, db, story_id):
     if idea and idea[2] and writer != "plot" and "plot" in alive:
         # a reader STEERED the story ("make this happen next"): events are the plot agent's job
         writer, why = "plot", "a reader is steering the story"
-    elif idea and not idea[2] and writer != "plot":
-        idea = None  # ordinary suggestions wait for the next plot round
+    elif idea and not idea[2] and (writer != "plot" or final):
+        idea = None  # ordinary suggestions wait for the next plot round (and never shape the ending)
     reply_to = f"round:{rid}:replies"
     base = {"story_id": story_id, "round": rid, "base_version": v, "reply_to": reply_to, "context": json.dumps(ctx)}
 
@@ -270,6 +279,7 @@ def run_round(r, db, story_id):
     voters = choose_voters(writer, alive)
     ready = None
     job = {**base, "kind": "write", **({"idea": idea[1], "steer": int(bool(idea[2]))} if idea else {})}
+    # (the context carries final=True, so the writers resolve the story and the voters judge the ending)
     for _ in range(N_PROPOSALS):
         r.xadd(c.jobs(writer), job, maxlen=5000, approximate=True)
         c.log(r, story_id, f"round {rid}: {writer} writes ({why}), {N_PROPOSALS} proposals on v{v}"
@@ -334,7 +344,8 @@ def run_round(r, db, story_id):
     # 4. commit (compare-and-set in PostgreSQL; the idea is marked used in the same transaction)
     passage = {"text": text, "author": best["author"], "role": writer, "model": best.get("model"),
                "node": best.get("node"), "score": round(score(best_id), 1), "round": rid, "edited_by": edited_by}
-    nv = store.commit(db, story_id, v, passage, idea_id=idea[0] if idea else None)
+    done = store.commit(db, story_id, v, passage, idea_id=idea[0] if idea else None, final=final)
+    nv, status = done if done else (None, None)
     # the audit trail: every proposal of this round, with its votes (what the UI swipes through)
     rows = [{**p, "score": round(score(pid), 1), "votes": ballots.get(pid, []),
              "status": "won" if (pid == best_id and nv) else "lost"} for pid, p in props] + dropped
@@ -344,7 +355,7 @@ def run_round(r, db, story_id):
         print(f"[story {story_id}] could not record proposals: {e!r}", flush=True)
     if nv is None:
         now = store.status(db, story_id)
-        if now and now[0] != "running":  # a reader paused or finished it while the agents worked
+        if now and now[0] not in ("running", "ending"):  # a reader paused it while the agents worked
             c.log(r, story_id, f"round {rid}: not saved - the story was {now[0]} while the agents worked")
             return writer, "stopped"
         c.log(r, story_id, f"round {rid}: REJECTED - story moved past v{v} while agents worked")
@@ -355,8 +366,14 @@ def run_round(r, db, story_id):
     if idea:
         r.publish(c.updates(story_id), json.dumps({"type": "idea_used", "idea_id": idea[0], "version": nv}))
     c.log(r, story_id, f"round {rid}: votes [{who_voted}] scores [{summary}] -> committed v{nv} by {best['author']}"
-                       + (f", polished by {edited_by}" if edited_by else ""))
+                       + (f", polished by {edited_by}" if edited_by else "") + (" - THE END" if status == "finished" else ""))
     r.expire(reply_to, 120)  # the round is over; let its reply stream disappear
+    if status == "finished":
+        r.delete(awaiting_key(story_id))
+        r.publish(c.updates(story_id), json.dumps({"type": "status", "story_id": story_id, "status": "finished"}))
+        say(r, db, story_id, "Host", "host", f"The End. The story finished after {nv} passages - thanks for reading!",
+            intent="prompt")
+        return writer, "committed"
     if "character" in alive and (nv <= 2 or nv % CAST_EVERY == 0):
         request_cast(r, db, story_id, nv)
     return writer, "committed"
@@ -534,6 +551,10 @@ def ask_readers(r, db, story_id):
 def waiting(r, db, story_id):
     """Is this story waiting for its readers? Releases it as soon as a reader has steered."""
     if not r.exists(awaiting_key(story_id)):
+        return False
+    now = store.status(db, story_id)
+    if now and now[0] == "ending":
+        stop_waiting(r, story_id, "a reader finished the story - writing the ending")
         return False
     idea = store.top_idea(db, story_id)
     if idea and idea[2]:

@@ -61,7 +61,9 @@ export function useAgents(everyMs = 3000) {
   useEffect(() => {
     let stop = false;
     async function tick() {
-      try { const a = await api("GET", "/api/agents"); if (!stop) setAgents(a); } catch { /* keep the last list */ }
+      const asked = Date.now();  // when this snapshot was taken: a later live event is newer news
+      try { const a = await api("GET", "/api/agents"); if (!stop) setAgents(a.map((x) => ({ ...x, seen: asked }))); }
+      catch { /* keep the last list */ }
     }
     tick();
     const t = setInterval(tick, everyMs);
@@ -158,11 +160,15 @@ export function AgentDesk({ cards, heartbeats }) {
   const count = (role) => heartbeats.filter((a) => a.role === role).length;
   const boxes = [
     // a box also trusts the heartbeats: if the agent is busy, show it working even when this
-    // page opened after the job started (and so missed its "start" event)
+    // page opened after the job started (and so missed its "start" event). But only if the
+    // heartbeat is NEWER than the box's last live event: heartbeats are polled every 3 s, so a
+    // "busy" poll can arrive just before the agent's "done" event - it must not undo that "done"
+    // (the Editor's box used to stay on "polishing... thinking" after it had finished).
     ...TEAM.map((role) => {
       const c = cards[role] || { key: role, role, phase: "idle" };
       const hb = heartbeats.find((a) => a.role === role && a.status && a.status !== "idle");
-      return hb && c.phase !== "working" ? { ...c, phase: "working", kind: hb.status.split(" ")[0], live: "" } : c;
+      const stale = hb && c.t && c.t > hb.seen;
+      return hb && !stale && c.phase !== "working" ? { ...c, phase: "working", kind: hb.status.split(" ")[0], live: "" } : c;
     }),
   ];
   return (

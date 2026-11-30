@@ -119,7 +119,41 @@ class Drafts:
             "model": llm.label(), "text": clean(text), "done": done}))
 
 
+# ---- the ending: a reader pressed "Finish story" (or the last passage of a fixed length) --------
+# Measured with gemma3:1b on real stories: "end the story" added to the normal prompt -> 0 of 4
+# endings resolved anything (the system prompt says "add a new event, discovery or complication");
+# a JSON schema with "what really happened" fields -> worse (cut off, new clues). What works for a
+# small model is TWO small steps, like a reader's steer: (1) one sentence "how is it solved?",
+# (2) write that as the last passage, seeing only the premise, the cast and the passage before
+# (with the whole story it just keeps the mystery going) -> 3 of 4 explained who and why.
+PLAN_SYSTEM = (TEAM.format(name=ROLE.capitalize()) + "The story is about to end. In ONE short sentence, say how "
+               "its main mystery or conflict is solved: who or what was behind it, and why. Use only people "
+               "and things already in the story. Reply with that one sentence only.")
+ENDING_SYSTEM = (TEAM.format(name=ROLE.capitalize()) + "Write the LAST passage of the story: 3 or 4 sentences. "
+                 "Make the given solution happen and explain it, show how it turns out for the main characters, "
+                 "and finish with a calm closing sentence. Nothing new after that: no new clues or problems, "
+                 "no cliffhanger, and do not end on a question." + RULES)
+MOCK_ENDING = "In the end the answer had been there all along, and as the sun rose they finally went home."
+
+
+def write_ending(r, job, ctx):
+    wish = f"\nThe readers want this in the ending: {job['idea']}" if job.get("idea") else ""
+    solution = clean(llm.generate(PLAN_SYSTEM, story_text(ctx) + wish + "\nHow it is solved:", lambda: "",
+                                  max_tokens=60, temperature=0.5), 300)
+    names = ", ".join(ch["name"] for ch in ctx.get("cast") or []) or "see the premise"
+    prompt = (f"Premise: {ctx['premise']}\nCharacters: {names}\n"
+              + (f"The passage just before the ending: {ctx['recent'][-1]}\n" if ctx["recent"] else "")
+              + f"How it is solved: {solution}{wish}\n"
+              "The last passage (they find out the solution, it is explained, and the story closes):")
+    drafts = Drafts(r, job, "write")
+    text = whole_sentences(llm.generate(ENDING_SYSTEM, prompt, lambda: MOCK_ENDING, max_tokens=220, on_text=drafts))
+    drafts(text, done=True)
+    return {"type": "proposal", "text": text, "plan": solution}
+
+
 def do_write(r, job, ctx):
+    if ctx.get("final"):
+        return write_ending(r, job, ctx)
     prompt = story_text(ctx)
     if job.get("idea") and job.get("steer") == "1":
         prompt += f"\nA reader is STEERING the story. Make this happen in this passage: {job['idea']}"
@@ -188,9 +222,14 @@ SCALE = ("Use the WHOLE scale, with one decimal: 3.0 = has a real problem (contr
 
 
 def do_vote(r, job, ctx):
-    system = (TEAM.format(name=ROLE.capitalize()) + f"Judge the PROPOSED next passage for {FOCUS[ROLE]}. "
+    focus = FOCUS[ROLE]
+    if ctx.get("final"):  # judge an ending AS an ending: does it actually close the story?
+        focus = ("whether it ENDS the story: it is the last passage, so score it 3.0 or lower if it leaves the "
+                 "main mystery or conflict unanswered, adds a new clue, character or problem, or ends on a "
+                 f"cliffhanger; otherwise judge {focus}")
+    system = (TEAM.format(name=ROLE.capitalize()) + f"Judge the PROPOSED next passage for {focus}. "
               f"{SCALE} Reply in exactly this format:\nSCORE: <number 1.0-10.0>\nREASON: <one short sentence>")
-    prompt = story_text(ctx) + f"\nPROPOSED next passage: {job['text']}\n"
+    prompt = story_text(ctx) + f"\nPROPOSED {'FINAL' if ctx.get('final') else 'next'} passage: {job['text']}\n"
     reply = llm.generate(system, prompt, lambda: f"SCORE: {random.randint(3, 9)}\nREASON: (mock score)",
                          max_tokens=60, temperature=0.2)  # judging: short and steady
     m = re.search(r"SCORE:\s*(\d+(?:\.\d+)?)", reply, re.I) or re.search(r"(\d+(?:\.\d+)?)", reply)

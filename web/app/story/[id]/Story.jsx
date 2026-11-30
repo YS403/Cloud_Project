@@ -77,6 +77,7 @@ export default function Story({ id, wsBase }) {
     </div>);
   const { story, passages, ideas, log, cast, chat } = snap;
   const running = story.status === "running";
+  const open = story.status === "running" || story.status === "paused";  // can still be paused / finished
 
   return (
     <div className="story-page">
@@ -84,20 +85,20 @@ export default function Story({ id, wsBase }) {
         <a href="/" className="back" aria-label="All stories"><ArrowLeft size={18} weight="bold" /></a>
         <h1>{story.title}</h1>
         <span className="pill">{story.genre}</span>
-        <span className={`pill ${story.status}`}>{story.status}</span>
+        <span className={`pill ${story.status}`}>{story.status === "ending" ? "writing the ending" : story.status}</span>
         <span className="pill">{story.max_passages ? `${story.version}/${story.max_passages}` : story.version} passage{story.version === 1 ? "" : "s"}</span>
         <span className="pill">{viewers} reading</span>
         <span className={`live ${connected ? "on" : ""}`}>{connected ? "Live" : "Reconnecting"}</span>
         <span className="spacer" />
-        {story.status !== "finished" && (
+        {open && (
           <button className={running ? "ghost" : ""} onClick={() => act(() => api("POST", `/api/stories/${id}/status`, { status: running ? "paused" : "running" }))}>
             {running ? <><Pause size={14} weight="fill" /> Pause</> : <><Play size={14} weight="fill" /> Resume</>}
           </button>
         )}
-        {story.status !== "finished" && (confirmEnd ? (
+        {open && (confirmEnd ? (
           <span className="confirm-end">
-            End the story here?
-            <button onClick={() => act(async () => { await api("POST", `/api/stories/${id}/status`, { status: "finished" }); setConfirmEnd(false); })}>Yes, finish</button>
+            {passages.length ? "The agents will write one last passage that ends the story." : "End the story here?"}
+            <button onClick={() => act(async () => { await api("POST", `/api/stories/${id}/status`, { status: "ending" }); setConfirmEnd(false); })}>Write the ending</button>
             <button className="ghost" onClick={() => setConfirmEnd(false)}>Keep going</button>
           </span>
         ) : (
@@ -130,6 +131,8 @@ export default function Story({ id, wsBase }) {
             {running && passages.length > 0 && <p className="next-hint">{snap.awaiting
               ? "Your turn: tell the Host what happens next, or let the agents decide."
               : "The next passage is being written - see the agents' boxes above."}</p>}
+            {story.status === "ending" && <p className="next-hint">The agents are writing the ending - one last passage that wraps the story up.</p>}
+            {story.status === "finished" && passages.length > 0 && <p className="the-end">The End</p>}
           </div>
         </section>
 

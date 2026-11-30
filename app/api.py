@@ -5,7 +5,7 @@
              GET  /api/stories                list of stories
              POST /api/stories                create a story
              GET  /api/stories/{id}           full state of one story
-             POST /api/stories/{id}/status    pause / resume
+             POST /api/stories/{id}/status    pause / resume / finish (ending)
              POST /api/stories/{id}/ideas     suggest an idea
              POST /api/ideas/{id}/vote        upvote an idea (once per user)
   WebSocket  /ws/home                         live updates for the story list
@@ -335,16 +335,26 @@ async def get_story(story_id: int):
 
 
 class StatusChange(BaseModel):
-    status: Literal["running", "paused", "finished"]   # "finished" = a reader ends the story (stories have no fixed length)
+    # "ending" = a reader pressed "Finish story": the agents write ONE last passage that resolves the
+    # story, then it is 'finished'. "finished" = stop at once, no ending (tests and admin).
+    status: Literal["running", "paused", "ending", "finished"]
 
 
 @app.post("/api/stories/{story_id}/status")
 async def set_status(story_id: int, body: StatusChange):
-    row = await query("UPDATE stories SET status = %s, updated_at = now() WHERE id = %s AND status <> 'finished' "
-                      "RETURNING id, status", (body.status, story_id), one=True)
+    # a story with no passages has nothing to end; a story already being ended can only be finished
+    row = await query(
+        "UPDATE stories SET status = CASE WHEN %s = 'ending' AND version = 0 THEN 'finished' ELSE %s END, "
+        "updated_at = now() WHERE id = %s AND status <> 'finished' AND (status <> 'ending' OR %s = 'finished') "
+        "RETURNING id, status", (body.status, body.status, story_id, body.status), one=True)
     if row is None:
-        raise HTTPException(409, "story not found or already finished")
-    await notify(c.updates(story_id), dumps({"type": "status", "story_id": story_id, "status": body.status}))
+        raise HTTPException(409, "story not found, already finished, or its ending is being written")
+    if row["status"] in ("ending", "finished"):
+        try:
+            await r.delete(f"story:{story_id}:awaiting")  # don't wait for a steer any more
+        except RedisError:
+            metrics.REDIS_DOWN.inc()  # the orchestrator also stops waiting when it sees 'ending'
+    await notify(c.updates(story_id), dumps({"type": "status", "story_id": story_id, "status": row["status"]}))
     return row
 
 

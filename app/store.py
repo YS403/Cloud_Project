@@ -28,20 +28,24 @@ def pool():
 def running_stories(db):
     with db.connection() as conn:
         return conn.execute(
-            "SELECT id FROM stories WHERE status = 'running' AND (max_passages IS NULL OR version < max_passages) ORDER BY id"
+            "SELECT id FROM stories WHERE status IN ('running', 'ending') AND (max_passages IS NULL OR version < max_passages) "
+            "ORDER BY id"
         ).fetchall()
 
 
 def context(db, story_id):
-    """Everything an agent needs to write the next passage, plus the version it is based on."""
+    """Everything an agent needs to write the next passage, plus the version it is based on.
+    final = this passage ENDS the story (a reader pressed "Finish story", or it is the last of a
+    fixed length), so the writers resolve it instead of carrying on."""
     with db.connection() as conn:
-        premise, version = conn.execute(
-            "SELECT premise, version FROM stories WHERE id = %s", (story_id,)).fetchone()
+        premise, version, status, max_passages = conn.execute(
+            "SELECT premise, version, status, max_passages FROM stories WHERE id = %s", (story_id,)).fetchone()
         recent = conn.execute(
             "SELECT text, role FROM (SELECT version, text, role FROM passages WHERE story_id = %s "
             "ORDER BY version DESC LIMIT %s) last ORDER BY version", (story_id, RECENT)).fetchall()
     return version, {"premise": premise, "recent": [t for t, _ in recent], "recent_roles": [ro for _, ro in recent],
-                     "cast": cast(db, story_id)}
+                     "cast": cast(db, story_id),
+                     "final": status == "ending" or (max_passages is not None and version + 1 >= max_passages)}
 
 
 # ---- the cast (character sheets) ---------------------------------------------------------
@@ -128,19 +132,23 @@ def top_idea(db, story_id):
             "ORDER BY steer DESC, votes DESC, id LIMIT 1", (story_id,)).fetchone()
 
 
-def commit(db, story_id, base_version, passage, idea_id=None):
+def commit(db, story_id, base_version, passage, idea_id=None, final=False):
     """Compare-and-set: add the passage only if the story is still at base_version.
+    final=True (the passage was written as the ending) and the story is 'ending' -> 'finished'.
+    A normal passage that lands after "Finish story" was pressed is kept, and the story stays
+    'ending', so the NEXT round writes the real ending.
 
-    Returns the new version, or None if someone else committed first (stale proposal).
+    Returns (new version, new status), or None if someone else committed first (stale proposal).
     Everything runs in ONE transaction: the version bump, the passage, and marking the reader's
     idea as used all happen together, or none of them do.
     """
     with db.connection() as conn, conn.transaction():
         row = conn.execute(
             "UPDATE stories SET version = version + 1, updated_at = now(), "
-            "status = CASE WHEN version + 1 >= max_passages THEN 'finished' ELSE status END "  # NULL max = no limit
-            "WHERE id = %s AND version = %s AND status = 'running' RETURNING version",
-            (story_id, base_version)).fetchone()
+            "status = CASE WHEN version + 1 >= max_passages OR (status = 'ending' AND %s) "  # NULL max = no limit
+            "THEN 'finished' ELSE status END "
+            "WHERE id = %s AND version = %s AND status IN ('running', 'ending') RETURNING version, status",
+            (final, story_id, base_version)).fetchone()
         if row is None:
             return None
         conn.execute(
@@ -151,7 +159,7 @@ def commit(db, story_id, base_version, passage, idea_id=None):
         if idea_id:
             conn.execute("UPDATE ideas SET status = 'used', used_in_version = %s WHERE id = %s AND status = 'open'",
                          (row[0], idea_id))
-        return row[0]
+        return row[0], row[1]
 
 
 def version(db, story_id):
