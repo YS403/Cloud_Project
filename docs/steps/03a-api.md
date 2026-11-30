@@ -10,10 +10,26 @@
 | `app/api.py` | The API: REST endpoints for actions, WebSockets for live updates |
 | `app/watch.py` | A terminal "browser": connects to a story's WebSocket and prints what arrives |
 | `steps/step3a-launch.sh` | Opens the demo: a driver pane plus two viewers on different API copies |
-| `docker-compose.yml` | New `api` service, with a health check, published on localhost:8000-8001 *for now* |
+| `docker-compose.yml` | The `api` service, with a health check; reached only through the gateway (step 3c) |
 
-Try the interactive docs at **http://localhost:8000/docs**. FastAPI generates them from the code
-(the OpenAPI standard).
+## The endpoints
+
+| Method and path | What it does |
+|---|---|
+| `GET /api/health` | Ready? Checks Redis and PostgreSQL (the Kubernetes readiness probe) |
+| `POST /api/users` | Get or create a user by nickname (no passwords) |
+| `GET /api/agents` | Live agents, from their heartbeats |
+| `GET /api/stories`, `POST /api/stories` | List stories; start one |
+| `GET /api/stories/{id}` | Full state of one story (the snapshot) |
+| `POST /api/stories/{id}/status` | Pause, resume, or finish: `ending` = the agents write an ending first |
+| `POST /api/stories/{id}/continue` | "Let the agents decide" while the story waits for a reader |
+| `POST /api/stories/{id}/chat` | A reader's message; the Host agent works out what it means |
+| `POST /api/stories/{id}/ideas`, `POST /api/ideas/{id}/vote` | Suggest an idea; upvote it (once per user) |
+| `GET /api/stories/{id}/rounds/{round}` | Every proposal of a round, with each agent's vote and reason |
+| WebSocket `/ws/home`, `/ws/stories/{id}` | Live updates (a story socket sends a snapshot first) |
+
+FastAPI generates interactive docs (`/docs`, the OpenAPI standard) from the code. The gateway
+only forwards `/api` and `/ws`, so they aren't published.
 
 ## REST vs WebSocket: why both
 
@@ -64,16 +80,14 @@ reach the database gets no traffic.
 Bob reconnects, and the snapshot fills in everything he missed. Live updates are fire-and-forget
 (Pub/Sub), so *recovery comes from the source of truth*, not from replaying messages.
 
-## Ports: why 8000-8001, and why it's temporary
+## No published port
 
-`127.0.0.1:8000-8001:8000` publishes each copy on its own localhost port, so you can call them
-directly. `127.0.0.1` means only this PC can reach them. In step 3c the **gateway** becomes the
-single entry point; the API then publishes no port at all, and the gateway load-balances across
-however many copies run.
+The API publishes no port: the **gateway** (step 3c) is the single entry point
+(`http://localhost:8080`) and load-balances across however many API copies run. On Kubernetes
+the Ingress does the same.
 
 ## Weak points to discuss
 
-- With no gateway yet, a client is pinned to one copy and must find another itself (fixed in 3c).
 - There's no real authentication (nicknames only), so `user_id` is trusted. That's acceptable
   for a coursework prototype, but say so in the report. The real fix is sessions or JWT.
 - Pub/Sub messages sent while an API copy is restarting are lost *for its viewers*. The fix is
@@ -82,8 +96,8 @@ however many copies run.
 ## Commands to try
 
 ```bash
-curl -s localhost:8000/api/stories
-curl -s localhost:8000/api/stories/1
-docker compose up -d --scale api=3      # fails: only 2 ports in the range (a lesson in itself)
+curl -s localhost:8080/api/stories
+curl -s localhost:8080/api/stories/1
+docker compose up -d --scale api=3      # three copies behind the gateway
 docker compose logs -f api
 ```

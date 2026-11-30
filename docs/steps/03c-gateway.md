@@ -3,15 +3,14 @@
 > Learning notes written with AI help (Claude). Use them to understand the work. **Do not paste
 > them into the report**: the report must be in your own words (module AI policy: amber).
 
-The app is now at **http://localhost:8080**, and that is the only address. Ports 8000 and 3080 are
-gone.
+The app is at **http://localhost:8080**, and that is its only address.
 
-## What changed
+## What was built
 
 | File | Change |
 |---|---|
 | `gateway/nginx.conf` | New: routing, load balancing, WebSocket upgrade, retries, logging |
-| `docker-compose.yml` | New `gateway` service, the ONLY one with `ports:`. `api` and `web` publish nothing. `PUBLIC_WS_BASE` is now empty (same address as the page) |
+| `docker-compose.yml` | The `gateway` service is the only app service with `ports:` (besides the monitoring UIs). `api` and `web` publish nothing. `PUBLIC_WS_BASE` is empty (same address as the page) |
 | `web/app/story/[id]/Story.jsx` | The story text scrolls in its own box and follows new passages |
 
 ```

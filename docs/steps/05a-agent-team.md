@@ -22,6 +22,9 @@ choose writer ──► 2 proposals ──► GUARDRAIL ──► votes (critic 
   is alive)          the top idea)     empty dialogue)   best wins)                       still the same text)
 ```
 
+After each commit the story waits for a reader to steer it, and "Finish story" runs one last
+round that writes the ending ([step 12](12-steering-and-endings.md)).
+
 ## Concepts
 
 **Specialised agents, one image.** Every role runs the same image; `AGENT_ROLE` picks the system
@@ -82,9 +85,9 @@ jobs, and more jobs should mean more agent copies.
 
 - Similarity checks are crude (character overlap, not meaning). Embeddings would be better, at
   the cost of another model.
-- Small models still make continuity slips. The story bible (step 5b) gives them facts to keep.
-  *(Later removed, decision #46: the cast's character sheets + the last 6 passages cover a
-  5-passage story.)*
+- Small models still make continuity slips. Agents see the premise, the cast's character sheets
+  (with readers' locked facts) and the last 6 passages; a very long story's early events can be
+  forgotten.
 - The writer rules are fixed. A learning or LLM-based director could adapt to the genre.
 
 ## Try it

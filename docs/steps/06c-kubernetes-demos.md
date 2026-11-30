@@ -143,85 +143,31 @@ was still the old version without the hook. The fix only protects pods that alre
 
 ## Gotcha: the cluster's own network plugin got stuck
 
-After a `microk8s stop`/`start`, Redis and the archivist hung in `ContainerCreating` and the API
+After a `microk8s stop`/`start`, Redis and an agent hung in `ContainerCreating` and the API
 never became Ready. Cause: `calico-node` (the CNI network plugin that gives every pod its IP) was
 `0/1`: its process *felix* wasn't answering, so no new pod could join the network. Fix:
 `kubectl -n kube-system delete pod -l k8s-app=calico-node`; its DaemonSet created a new one, and
 every StoryCloud pod recovered by itself. Self-healing, applied to the cluster's own parts.
 
-## Phase 2 personas, part 1: namespace + RBAC (`k8s/40-personas-rbac.yaml`)
+## Cluster security: RBAC, tested (`k8s/check-rbac.sh`)
 
-**Goal:** a *persona-controller* will create one Deployment per story character. Before it
-exists, decide exactly what it may do, and prove it.
+**Least privilege for every account:**
 
-**Least privilege, in four layers:**
-
-| Layer | What | Why |
+| Account | Used by | May do |
 |---|---|---|
-| Own identity | ServiceAccount `persona-controller` | Permissions belong to *this* program, not to every pod |
-| Narrow Role | Deployments (+ scale) and read-only pods, **only** in `storycloud-personas` | A Role can't say "only names starting with persona-", so the **namespace is the fence**: the worst a bug can do is delete persona pods |
-| No secrets | Persona pods get no API token (`automountServiceAccountToken: false`) and no DB password (they only need Redis + Ollama, by full DNS name `redis.storycloud.svc.cluster.local`) | A compromised persona can't reach the database or the cluster API |
-| Hard cap | ResourceQuota: max 8 pods, 2 GiB memory limits in the namespace | Even a buggy controller can't fill the node's RAM |
+| `storycloud:default` | api, web, orchestrator, agents, Redis | **Nothing** in the Kubernetes API: the app talks to PostgreSQL and Redis, never to the cluster |
+| `storycloud:prometheus` | Prometheus | Read-only discovery: list pods and nodes, to find what to scrape |
+| Grafana | Grafana | No API token at all (`automountServiceAccountToken: false`): it only talks to Prometheus |
 
-**Proof:** `bash k8s/check-rbac.sh` asks the API server itself (`kubectl auth can-i --as=...`),
-13 checks: 4 things it must be able to do, 9 it must not (delete the core app, read secrets,
-touch other namespaces, give itself more power...).
+**Proof:** `bash k8s/check-rbac.sh` asks the API server itself (`kubectl auth can-i --as=...`), 13
+checks. The app account must NOT read secrets, list or delete pods, create or delete
+Deployments, give itself more power, or touch another namespace. Prometheus must be able to list
+pods and nodes, and must NOT read secrets, delete or create anything, or bind itself new roles.
 
-**The big finding:** the first run failed 9 of 13: *everything* was allowed. MicroK8s ships with
-**RBAC switched off** (`--authorization-mode=AlwaysAllow`): every pod's account could read the
-database password or delete PostgreSQL. `microk8s enable rbac` switched the API server to
-`RBAC,Node`; all system pods, Lab 5's static site and StoryCloud kept working, and the checks
-went to **13 of 13**. `setup-cluster.sh` now enables `rbac` first, so the Azure VMs never run
-without it.
+**The big finding:** the first run showed *everything* was allowed. MicroK8s ships with **RBAC
+switched off** (`--authorization-mode=AlwaysAllow`): every pod's account could read the database
+password or delete PostgreSQL. `microk8s enable rbac` switched the API server to `RBAC,Node`; all
+system pods and StoryCloud kept working, and every check passed. `setup-cluster.sh` enables
+`rbac` first, so the Azure VMs never run without it.
 
 Lesson: **test security, don't assume it.** The YAML was right; the platform default wasn't.
-
-## Phase 2 personas, part 2: one character's own pod, by hand (`k8s/persona.sh`)
-
-**Goal:** before automating it, prove the routing with one hand-made Deployment.
-`k8s/persona-template.yaml` is one character's agent (placeholders, so `deploy.sh` skips it);
-`bash k8s/persona.sh start 35 3 "Tom"` fills it in and applies it.
-
-**How routing works:** the pod's heartbeat (`agent:*` in Redis, 10 s expiry) carries
-`character_id`. For each job about a character, the orchestrator checks for a live, non-stopping
-heartbeat with that id: found = the character's own queue `jobs:persona:<id>`; not found = the
-shared `jobs:persona` pool, which plays any character from the sheet in the job. The orchestrator
-never calls the Kubernetes API.
-
-| Test (story 35, Tom = character 3) | Result |
-|---|---|
-| Start `persona-3` | rolled out in 3 s; heartbeat with `character_id: "3"`, sole consumer of `jobs:persona:3` |
-| Routing | round 18's two votes on passages about Tom went to `jobs:persona:3`; both answered (13 s, 20 s); the `proposals` audit trail shows `persona-3-...` as the voter |
-| Failover: `persona.sh stop 3` | heartbeat turned `stopping: true` at once, gone ~10 s later; rounds 20 and 21 got Tom's votes from the shared pool; the story finished (v5), no stall |
-
-**Finding:** jobs the character's pod had received but not started stayed "pending" in a queue
-nobody reads any more (here they were leftovers of round 19, which died in a WSL restart; in a
-live round they would cost a vote and a full vote timeout). Fixed in part 3.
-
-Note: the orchestrator's log line ("votes [criticx2+characterx1]") lists the role voters only;
-persona votes are added on top, so check the audit trail, not the log.
-
-## Phase 2 personas, part 3: the persona-controller (`app/persona_controller.py`, `k8s/42-persona-controller.yaml`)
-
-**A reconciliation loop**, every 10 s: *desired* = the characters of running and paused stories
-(PostgreSQL, at most `MAX_PERSONAS` = 6, under the quota of 8); *actual* = the persona Deployments
-(Kubernetes API). Then: create the missing, scale a paused story's characters to 0 (and back to 1),
-delete the finished ones, and delete a character's queue once no Deployment and no live pod use it.
-Comparing state each pass (instead of reacting to events) means a crash or a missed event fixes
-itself on the next pass.
-
-It uses the Kubernetes REST API directly (Python standard library + its ServiceAccount token),
-so the image needs no Kubernetes client library, and every call is visible in the code.
-
-**Fix from part 2:** on shutdown, a character's own pod moves its unstarted jobs to the shared
-pool (`hand_back` in `app/agent.py`) before its heartbeat disappears.
-
-| Test | Result |
-|---|---|
-| First pass | removed the stale `jobs:persona:3` queue (the round-19 leftovers) |
-| New story 68; the character agent adds Nadia (36) | `+ persona-36: Nadia (story 68)` on the next pass; running 4 s later |
-| Routing | all 4 persona votes in rounds 24 and 25 came from `persona-36-...` |
-| Story finishes (v4) | `- persona-36: story finished`; then `removed the queue jobs:persona:36`; namespace empty |
-
-Not yet tested: pause/resume (scale to 0 and back), the `MAX_PERSONAS` limit, and killing the
-controller mid-run.

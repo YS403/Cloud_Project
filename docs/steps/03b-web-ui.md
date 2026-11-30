@@ -3,9 +3,8 @@
 > Learning notes written with AI help (Claude). Use them to understand the work. **Do not paste
 > them into the report**: the report must be in your own words (module AI policy: amber).
 
-Open **http://localhost:3080**. Port 3000 was already taken by another app on this PC, so the UI
-publishes 3080 and the container still listens on 3000 inside (`127.0.0.1:3080:3000` means
-host:container).
+Open **http://localhost:8080** (the gateway, step 3c). The UI container listens on port 3000
+inside and publishes no port of its own.
 
 ## What was built
 
@@ -14,7 +13,7 @@ host:container).
 | `web/package.json` + `package-lock.json` | Dependencies, pinned exactly (Next.js 15.5, React 19.2) |
 | `web/next.config.mjs` | `standalone` output, and the rewrite `/api/*` -> `http://api:8000` |
 | `web/app/page.js`, `Home.jsx` | Home: nickname, live story list, new-story form |
-| `web/app/story/[id]/page.js`, `Story.jsx` | Story page: live text, viewers, ideas and votes, pause/resume, agent log |
+| `web/app/story/[id]/page.js`, `Story.jsx` | Story page: live text, the agent boxes, chat, cast and log tabs, pause/resume, Finish story |
 | `web/app/lib.js` | `api()` for REST, `useLive()` for a self-reconnecting WebSocket, `useUser()` |
 | `web/Dockerfile` | Multi-stage build |
 
@@ -60,28 +59,27 @@ again.
 in `localStorage`. There are no passwords. Say this honestly in the report, and name the real fix
 (sessions or JWT behind the gateway).
 
-## Later UI changes (agents made visible)
+## Making the agents visible
 
 - **One colour and one icon per agent role** (`web/app/agents.jsx`, `ROLES`), the same everywhere:
   navbar chips, the live agent boxes, badges on passages and votes, chat avatars.
   Plot = compass, Character = group of people, Dialogue = speech bubbles, Editor = pen nib,
-  Critic = scales, Host = waving hand, Persona = theatre mask. Before, every role had the same
-  triangle, so roles could only be told apart by colour (bad for colour-blind users).
+  Critic = scales, Host = waving hand. Each role has its own icon as well as its colour, so
+  roles aren't told apart by colour alone (colour-blind users).
 - **Hover cards on the navbar chips** (`.tip` in `globals.css`): what the agent does, how many
   copies run, and whether it is busy. Fix: the card inherited the chip's `white-space: nowrap`, so
   long text ran out of the card and was cut off. It now wraps (`max-width: min(300px, 100vw - 32px)`),
   and the last chips open their card to the LEFT so it never runs off the screen.
 
-## Weak point right now (fixed in 3c)
+## One address for everything
 
-WebSockets go **straight to `ws://localhost:8000`**, which is only api copy 1. HTTP goes through Next.js.
-So the browser uses two addresses, and live updates have no load balancing or failover. The
-gateway gives one address for everything and spreads WebSockets across all API copies.
+The browser talks to one origin: the gateway sends `/` to Next.js, and `/api` and `/ws` to the
+API copies, spreading the WebSockets across all of them (step 3c).
 
 ## Try it
 
-1. Open http://localhost:3080, pick a nickname, and start a story.
-2. Open the same story in a second window (or on your phone on the same Wi-Fi, after 3c).
+1. Open http://localhost:8080, pick a nickname, and start a story.
+2. Open the same story in a second window.
    Both update together, and "reading now" shows 2.
 3. Suggest an idea in one window and vote in the other.
 4. `docker kill storycloud-api-1`: the page shows "reconnecting...". Then run

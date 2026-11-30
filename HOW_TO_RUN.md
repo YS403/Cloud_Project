@@ -39,16 +39,23 @@ The script creates a `.env` file the first time (settings plus a random database
    such as *"A boy named Sam and his dad, Mark, dig up a locked box under an oak tree."*
 2. Watch the **agent boxes** along the top: each agent shows its own live work (writing,
    judging, polishing...). Hover the names in the yellow bar to see what each agent does.
-3. **Chat** with the agents on the right, for example:
+3. After **every passage** the story waits for you: the Host asks *"What should happen next?"*.
+   Type it in the chat (for example `the lights go out`), or press **Let the agents decide**.
+4. **Chat** with the agents on the right at any time, for example:
    - `Sam is 6ft tall`: a locked fact about a character
    - `Next, the lights go out`: steers what happens in the next passage
    - `Sam has a mum named Nani`: adds a new character to the cast
    - `Who is Mark?`: a question, which the Host answers
-4. Under each passage, **"how the agents chose this"** lets you swipe through every proposal,
+5. Under each passage, **"how the agents chose this"** lets you swipe through every proposal,
    with each agent's score and reason.
 
-Stories are at most 5 passages. Each passage takes about 1-2 minutes on a normal CPU
-(a few seconds with a GPU). A finished story is read-only: its chat closes.
+6. When you want to stop, press **Finish story**, then **Write the ending**. The agents write one
+   last passage that resolves the story, and the page shows **THE END**.
+
+Stories have no fixed length: they run until someone presses Finish story. If nobody has the
+story open, it pauses after the current passage (press **Resume** to carry on). Each passage
+takes about 1-2 minutes on a normal CPU (a few seconds with a GPU). A finished story is
+read-only: its chat closes.
 
 ## 4. Monitoring (Grafana)
 
@@ -84,7 +91,7 @@ Plain Docker Compose works too: `docker compose up -d --build`, then `docker com
 | Page shows **502 Bad Gateway** | A service is still starting; wait 20 seconds and refresh |
 | Port 8080 already in use | Another app uses it. In `docker-compose.yml`, under `gateway:`, change `127.0.0.1:8080:80` to e.g. `127.0.0.1:8090:80`, then open http://localhost:8090 |
 | Agents are very slow | Normal on a busy CPU. Close other apps, or use `mock` mode |
-| Nothing happens in a story | Check it isn't **paused** (button top right of the story page) |
+| Nothing happens in a story | It may be **waiting for you** (yellow bar in the chat: steer it or press *Let the agents decide*), or **paused** (press *Resume*, top right) |
 | `run.sh` fails with `$'\r': command not found` | Git converted line endings. Run `git config core.autocrlf false`, delete the folder and clone again |
 
 ## 7. Kubernetes and Azure (advanced)
@@ -95,7 +102,7 @@ The same app also runs on Kubernetes (MicroK8s), and on 3 Azure VMs built with T
 |---|---|---|
 | `k8s/` | Manifests: replicated PostgreSQL (CloudNativePG), disposable Redis, Ollama on every node, agents autoscaled by KEDA, 2 orchestrators with leases, 3 API + 2 web copies, Ingress, Prometheus + Grafana | `bash k8s/setup-cluster.sh`, then `bash k8s/load-images.sh`, then `bash k8s/deploy.sh` |
 | `infra/terraform/` | Azure: VNet, firewall, load balancer, 3 VMs; cloud-init installs MicroK8s and joins the cluster | copy `terraform.tfvars.example` to `terraform.tfvars`, fill in your own values, then `terraform init` and `terraform apply` |
-| `tools/` | `failover_test.py` (kill a part, measure the outage), `load/readers.js` (k6 load test), `model_bench.py` | see the comments at the top of each file |
+| `tools/` | `smoke_test.py` (end-to-end check), `trace_story.py` (follow one story through every agent; `--finish` tests the ending), `failover_test.py` (kill a part, measure the outage), `load/readers.js` (k6 load test), `model_bench.py` | see the comments at the top of each file |
 
 ## 8. What's inside
 

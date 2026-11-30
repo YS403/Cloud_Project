@@ -9,7 +9,7 @@
 |---|---|
 | `Dockerfile` | Builds ONE image (`storycloud:dev`) used by every Python service |
 | `app/common.py` | The contracts: Redis key and stream names, connecting, the live log |
-| `app/llm.py` | The only place that calls a model: `mock` now, `ollama` in step 4 |
+| `app/llm.py` | The only place that calls a model: `mock`, `ollama` or any OpenAI-compatible server (step 4) |
 | `app/agent.py` | A stateless agent; `AGENT_ROLE=plot` or `critic` decides its job |
 | `app/store.py` | PostgreSQL: story context, and the compare-and-set commit |
 | `app/orchestrator.py` | Runs rounds for every running story, in parallel |
@@ -77,15 +77,15 @@ data is still safe in PostgreSQL, and viewers reload it.
 (demo part 10). A limit (`MAX_PARALLEL_ROUNDS=8`) stops the orchestrator from swamping the
 agents. That is a simple form of back-pressure.
 
-## Known weak points (fixed in later steps; good for critical evaluation)
+## Weak points to discuss
 
-- **One orchestrator is a single point of failure.** Step 7 adds leader election or per-story leases.
-  *(Done: per-story leases, 2 orchestrators; a dead one's stories move in <=15 s, measured 16 s on
-  Azure. See [step 7](07-high-availability.md).)*
+- **Two orchestrators share the stories** through per-story leases in Redis: a dead one's stories
+  move to the other within the lease time (15 s; measured 16 s on Azure, [step 7](07-high-availability.md)).
+  If Redis loses the leases, two may briefly run one story; the version check still lets only one
+  of them commit.
 - **Dead agents stay listed as consumers** in `XINFO GROUPS`. This is harmless, but they should be
   cleaned up (`XGROUP DELCONSUMER`).
-- **The critic is a single judge.** Step 5 lets other agent types vote too.
-- **The mock text repeats.** That's expected; step 4 brings the real model.
+- **Mock mode's text repeats.** That's expected: mock mode tests the system, not the writing.
 
 ## Commands to try
 

@@ -14,6 +14,13 @@
 | `app/api.py` | **One writer and one queue per WebSocket** (a bug fix, explained below) |
 | `web/.../Story.jsx` | Drafts shown in grey; the scrolling story box; the model shown per passage |
 
+## The model
+
+Every role uses **`gemma3:1b`** (Google's open Gemma 3, 1 billion parameters, about 1 GB in RAM),
+served by Ollama. It's set in `.env` (Compose) and `k8s/01-config.yaml` (Kubernetes). It was
+chosen by benchmarking small models on 2 CPU cores for speed and writing quality
+(`tools/model_bench.py`).
+
 ## How it fits together
 
 ```
@@ -22,13 +29,16 @@ plot-agent ──┼── http://ollama:11434 ───┤                  ├
 critic-agent ┘   (DNS spreads calls)    └── ollama copy 2 ─┘   (downloaded once, shared)
 ```
 
+Compose runs one Ollama (it uses an NVIDIA GPU automatically when there is one, through
+`docker-compose.gpu.yml`). Kubernetes runs one Ollama per node, as a DaemonSet ([step 8](08-azure-terraform.md)).
+
 ## How to add (or switch) a model
 
 1. Edit `.env`:
    ```
-   OLLAMA_MODELS=llama3.2:1b qwen2.5:1.5b     # every model to download
-   PLOT_MODEL=qwen2.5:1.5b                     # the plot agents now use qwen
-   CRITIC_MODEL=llama3.2:1b
+   OLLAMA_MODELS=gemma3:1b gemma3:4b     # every model to download
+   PLOT_MODEL=gemma3:4b                  # e.g. a bigger model for the plot agents only
+   CRITIC_MODEL=gemma3:1b
    ```
 2. Run `docker compose up -d`. The `ollama-pull` job downloads anything new, and the agents restart
    with their new model.
@@ -46,13 +56,14 @@ server answers is configuration. This keeps the agents *portable*: the same imag
 mock, Ollama or a GPU server.
 
 **Model serving as its own tier.** The model lives in a separate service, not inside each agent:
-one copy of 1.3 GB in RAM serves many small agents, and agents start in a second. Scale the two
-tiers independently: more agents for more parallel *rounds*, more Ollama copies for more
-*inference* capacity. In Kubernetes: one Ollama per node (DaemonSet), and agents call their
-node's copy (low latency; survives a node loss).
+one copy of about 1 GB in RAM serves many small agents, and agents start in a second. Scale the
+two tiers independently: more agents for more parallel *rounds*, more Ollama copies for more
+*inference* capacity. In Kubernetes: one Ollama per node (DaemonSet), and the calls spread over
+the nodes (survives a node loss).
 
-**Shared model store.** All Ollama copies mount the `ollama-models` volume: you download once,
-and a new copy starts fast. In Kubernetes: a PersistentVolume, or a per-node hostPath.
+**Model store.** On Compose, Ollama keeps the model in the `ollama-models` volume: you download
+once, and a restart is fast. On Kubernetes, each node keeps its own copy on its disk, so an
+Ollama pod that restarts doesn't download it again.
 
 **Init / one-off jobs.** `migrate` and `ollama-pull` run, finish and exit. Services that need them
 wait with `condition: service_completed_successfully`. Kubernetes has the same idea: a Job, or
@@ -70,14 +81,17 @@ Redis and the browsers).
 miss one, you lose nothing. Committed passages are **CP**: version-checked in PostgreSQL. Users
 see both at once, so the trade-off is visible in the UI, not just in the report.
 
-**Performance numbers.** Each call logs its time, tokens and tokens per second. Measured on this
-PC (16 CPU threads, no GPU, llama3.2:1b):
+**Performance numbers.** Each call logs its time, tokens and tokens per second. Measured on 30 Nov
+2026 on this PC with `gemma3:1b` on its NVIDIA GPU (the middle half of about 40 calls each, with
+two stories running at once):
 
 | Call | Typical time | Speed |
 |---|---|---|
-| Plot proposal (about 100 tokens) | 6-9 s (30 s for the first, while the model loads) | 12-16 tok/s |
-| Critic vote (about 50 tokens) | about 5 s | 15-17 tok/s |
-| One round (2 proposals + 2 votes) | about 15-25 s | Ollama uses about 6 CPU cores and 2.7 GB RAM |
+| Plot proposal (about 95 tokens) | 3.4-7.2 s | 22-34 tok/s |
+| Critic vote (about 60 tokens) | 2.7-3.6 s | 18-29 tok/s |
+
+On a CPU only (as on the Azure VMs) the model is several times slower: the GPU measured about 7x
+more tokens per second (decision #35).
 
 ## The bug this step exposed (a good report story)
 
@@ -98,13 +112,8 @@ The lesson: concurrency bugs often appear only **under load**, which is why we l
 ## Weak points to discuss
 
 - CPU inference is the bottleneck by far. GPUs, or more nodes, scale it.
-- A 1B model sometimes ignores instructions (it writes too long, or forgets names). The critic
-  helps, and the story bible (step 5) helps more.
-
-*Later: the default model is now `gemma3:1b` (0.8 GB) for every role (set in `.env` /
-`k8s/01-config.yaml`); the story bible was removed (decision #46) because stories are at most 5
-passages; Ollama runs one per node on Kubernetes ([step 8](08-azure-terraform.md)); an NVIDIA GPU
-is used automatically on Compose when present (`docker-compose.gpu.yml`).*
+- A 1B model sometimes ignores instructions (it writes too long, or forgets names). The critic's
+  votes, the guardrails and the cast's character sheets (step 5) catch most of it.
 - Docker's DNS spreads load randomly, not by how busy each Ollama copy is. Kubernetes Services
   are similar. A smarter router would pick the least-busy copy.
 - RAM: each Ollama copy holds its own copy of the model in memory. On this PC, keep 1 copy and

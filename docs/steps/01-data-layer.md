@@ -50,12 +50,9 @@ This is the 12-factor app rule: keep config out of code. In Kubernetes it become
 
 | | PostgreSQL | Redis |
 |---|---|---|
-| Role | Source of truth: stories, passages, ideas, users, story bible | Messenger: job queues, live updates, leases, drafts |
-| Stored | On disk, in transactions (ACID) | In RAM. AOF logs writes to disk, but it is not the system of record |
-| If wiped | Stories lost (so it needs backups and replicas later) | Nothing permanent lost; it is rebuilt from PostgreSQL |
-
-*Later: the story bible was removed (decision #46). PostgreSQL got 2 synchronous replicas
-(CloudNativePG), and Redis lost its disk on purpose (disposable); see [step 7](07-high-availability.md).*
+| Role | Source of truth: stories, passages, proposals and votes, the cast, chat, ideas, users | Messenger: job queues, live updates, leases, drafts |
+| Stored | On disk, in transactions (ACID) | In RAM (Compose also logs writes to disk; on Kubernetes it has no disk at all) |
+| If one copy is lost | Nothing: on Kubernetes it runs as 3 replicated instances (CloudNativePG, [step 7](07-high-availability.md)) | Nothing permanent lost; it is rebuilt from PostgreSQL |
 
 ## Consistency: the commit rule (demo part 4)
 
@@ -84,8 +81,9 @@ Words to research for the report: ACID, optimistic vs pessimistic locking, linea
 
 ## Things to think about (good for the report's critical evaluation)
 
-- PostgreSQL is now a single point of failure. Fix it later with a streaming replica, or the
-  CloudNativePG operator on Kubernetes. Synchronous vs asynchronous replication is a CAP choice.
+- On Compose, PostgreSQL is one container (a single point of failure, fine on one PC). On
+  Kubernetes it is 3 instances with synchronous replication; synchronous vs asynchronous is a
+  CAP choice (step 7).
 - The Redis AOF setting: `everysec` (the default) can lose up to 1 s of queued jobs in a crash.
   That's fine here, because the orchestrator re-sends work for a round that times out.
 - Commands to try yourself:

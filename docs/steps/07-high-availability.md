@@ -74,8 +74,8 @@ them **at the same time**.
 
 | Choice | Value | Why |
 |---|---|---|
-| min copies | 1 (persona 2) | The orchestrator only gives work to roles with a live heartbeat, so 0 would never wake up |
-| max copies | 3 (editor, host 2; persona 4) | The model server is the real limit; more agents than it can serve just queue |
+| min copies | 1 | The orchestrator only gives work to roles with a live heartbeat, so 0 would never wake up |
+| max copies | 3 (editor and host: 2) | The model server is the real limit; more agents than it can serve just queue |
 | scale up | at once | Help while the round is still running |
 | scale down | after 120 s idle | Rounds have short gaps; don't flap between them |
 | fallback | min copies | If Prometheus is down, keep a safe fixed count instead of guessing |
@@ -93,8 +93,6 @@ sum, so a busy agent with one job queued behind it would never get help.
 | 00:06 | story finished (v3) | none |
 
 Show it live: `k get hpa -w`, and Grafana's "agent copies by role" panel.
-Personas are different on purpose: the persona-controller gives each character **one** pod; KEDA
-scales only the shared persona pool.
 
 ## Bugs and gotchas found while doing this
 
