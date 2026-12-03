@@ -87,8 +87,7 @@ API copies would help (they are stateless: `k scale deploy/api --replicas=4`).
 | KEDA (local, step 7) | plot 1->3, critic/character 1->2 under load; back to 1 after ~2 min idle |
 | Chat re-queue (Compose) | lost job re-queued after ~140 s, answered once |
 
-## Still to run
+## On Azure
 
-- `failover_test.py` for all 5 scenarios on Azure (done locally, see above).
-- k6 with PEAK 100 (and higher until something breaks: find the limit and name the bottleneck).
-- Pull the plug on one Azure VM during a story.
+All of these (the 5 scenarios, k6 with 100 and 300 readers, and a whole VM switched off) were run
+on Azure: see [step 13](13-azure-test-results.md).

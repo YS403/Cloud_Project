@@ -37,7 +37,8 @@ A private cloud hosting a distributed multi-agent storytelling app (CO3219/CO421
 | 9 | Monitoring: Prometheus + Grafana (Compose and Kubernetes) | [docs/steps/09-monitoring.md](docs/steps/09-monitoring.md) | done |
 | 10 | Load and failover tests (k6, `tools/failover_test.py`) | [docs/steps/10-load-and-failover-tests.md](docs/steps/10-load-and-failover-tests.md) | built, being run |
 | 11 | CI: GitHub Actions checks every push (lint, builds, Terraform, k8s YAML, end-to-end smoke test) | [docs/steps/11-ci-cd.md](docs/steps/11-ci-cd.md) | built |
-| 12 | Reader steers after every passage, story endings ("Finish story"), agent trace tool | [docs/steps/12-steering-and-endings.md](docs/steps/12-steering-and-endings.md) | done (local); Azure runs the build before this |
+| 12 | Reader steers after every passage, story endings ("Finish story"), agent trace tool | [docs/steps/12-steering-and-endings.md](docs/steps/12-steering-and-endings.md) | done (local + Azure) |
+| 13 | Test results on Azure: sync, scaling, monitoring, failover (incl. a whole VM off), load | [docs/steps/13-azure-test-results.md](docs/steps/13-azure-test-results.md) | done |
 
 ## Run
 
